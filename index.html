@@ -128,8 +128,12 @@
     <p class="hint" id="palStats">Click a colour to see where it is used. Double-click to zoom to it.</p>
     <div id="selBar" hidden>
       <span id="selText"></span>
-      <button id="btnMergeSel" class="btn primary" title="Make the selected areas one colour: the first one picked (Enter or Ctrl+E)">Merge</button>
-      <span class="sel-keys"><span>Merge <kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>E</kbd></span><span>Deselect <kbd>Ctrl</kbd>+<kbd>D</kbd></span></span>
+      <span class="sel-btns">
+        <button id="btnLockSel" class="btn" title="Lock the selected areas: they keep their shape and colour whatever the sliders do, and stay as they are when the project is reopened (K)">Lock</button>
+        <button id="btnUnlockSel" class="btn" title="Unlock: the area goes back to the generated colours, without the merges and lassos that made it (K)">Unlock</button>
+        <button id="btnMergeSel" class="btn primary" title="Make the selected areas one colour, the first one picked, and lock it (Enter or Ctrl+E)">Merge</button>
+      </span>
+      <span class="sel-keys"><span id="keyMerge">Merge <kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>E</kbd></span><span>Lock / unlock <kbd>K</kbd></span><span>Deselect <kbd>Ctrl</kbd>+<kbd>D</kbd></span></span>
     </div>
     <ul id="palette"></ul>
   </aside>

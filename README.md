@@ -22,7 +22,7 @@ Double-click `index.html`. It opens in Chrome, Edge or Firefox; no install or se
 
 - A project holds the original ink file unchanged, the settings, gap lines, seeds and merges, the undo history, the zoom and view, and a snapshot of the finished flat. It reopens exactly as saved, without re-flatting.
 - If a later version of Flater flats differently, an old project still opens from its snapshot. Press **Generate flats** to re-flat it with the current version.
-- In Chrome and Edge the first save asks where to put the file and later saves overwrite it. Ctrl+Shift+S (or Shift-click) saves a copy under a new name. Other browsers download a new copy each time.
+- In Chrome and Edge the first save asks where to put the file and later saves overwrite it. Ctrl+Shift+S (or Shift-click) saves a copy under a new name. Firefox downloads a new copy each time (see [Firefox](#firefox)).
 - A dot on **Save project** and in the tab title means there are unsaved changes. Until you save, the latest state is also kept in this browser's storage. If the tab closes or crashes, Flater offers to restore it the next time it opens.
 
 ## Settings
@@ -40,16 +40,34 @@ Double-click `index.html`. It opens in Chrome, Edge or Firefox; no install or se
 
 | Tool | Key | Use |
 |---|---|---|
-| Pick | V | Click to find an area's colour; drag to pan. Shift-click more areas (on the page or in the colour list), then press **Merge**, Enter or Ctrl+E to make them one colour. The first area picked keeps its colour. |
-| Merge | M | Drag across areas that should be one colour. |
+| Pick | V | Click to find an area's colour; drag to pan. Shift-click more areas (on the page or in the colour list), then press **Merge**, Enter or Ctrl+E to make them one colour. The first area picked keeps its colour, and the merged area is locked. |
+| Merge | M | Drag across areas that should be one colour. The result is locked. |
 | Gap line | B | Draw over a break in an outline. Areas re-split along the line. Gap lines are guides only and are never exported. |
 | Erase | E | Remove gap lines and seeds. |
 | Seed | S | Click inside a small area that was swallowed by a neighbour to give it its own colour. |
-| Lasso | L | Outline any shape to make it a new area with a colour no other area uses. Click to add straight lines, or hold and drag to draw freehand; you can let go at any time and the path (marching ants) waits for your next click, with a dashed line showing where it would go. The start point lights up when the cursor is close enough: click it (or press Enter, or double-click) to close the loop. Ctrl+Z takes back the last click or stroke, also right after closing, which opens the loop again. Esc or Ctrl+D throws the lasso away, and so does switching tools. Trace along the middle of the ink so the edge hides under the lines. If the lasso cuts an area in two, the smaller piece gets its own colour (or joins a neighbour when it is below **Smallest area**). Lassos are kept when you re-flat. |
+| Lasso | L | Outline any shape to make it a new area with a colour no other area uses. Click to add straight lines, or hold and drag to draw freehand; you can let go at any time and the path (marching ants) waits for your next click, with a dashed line showing where it would go. The start point lights up when the cursor is close enough: click it (or press Enter, or double-click) to close the loop. Ctrl+Z takes back the last click or stroke, also right after closing, which opens the loop again. Esc or Ctrl+D throws the lasso away, and so does switching tools. Trace along the middle of the ink so the edge hides under the lines. If the lasso cuts an area in two, the smaller piece gets its own colour (or joins a neighbour when it is below **Smallest area**). The new area is locked. |
 
-Other keys: Space-drag or middle-drag to pan, scroll wheel to scroll up and down, Shift + scroll to scroll sideways, Ctrl + scroll (or pinch) to zoom, F to fit the page, 1 for 100%, `[` and `]` to change the brush size, I to toggle the ink, Esc or Ctrl+D to clear the selection (Ctrl+D also drops a lasso you are drawing), Ctrl+Z / Ctrl+Shift+Z to undo / redo, Enter or Ctrl+E to merge the selected areas, Ctrl+S to save the project, Ctrl+O to open.
+Other keys: Space-drag or middle-drag to pan, scroll wheel to scroll up and down, Shift + scroll to scroll sideways, Ctrl + scroll (or pinch) to zoom, F to fit the page, 1 for 100%, `[` and `]` to change the brush size, I to toggle the ink, Esc or Ctrl+D to clear the selection (Ctrl+D also drops a lasso you are drawing), K to lock or unlock the selection, Ctrl+Z / Ctrl+Shift+Z to undo / redo, Enter or Ctrl+E to merge the selected areas, Ctrl+S to save the project, Ctrl+O to open.
 
 Merges are remembered by position, so they survive when you change settings or add gap lines.
+
+## Locking
+
+A locked area keeps its exact shape and colour: sliders, **Generate flats** and reopening the project never recalculate it, and the generated areas are worked out around it. Locked areas are listed first in the colour list, under **Locked**, above the generated colours.
+
+- **Lock by hand:** select one area, or Shift-click several, and press **Lock** (or K). Each keeps its own colour.
+- **Locked automatically:** merges (Merge button, Enter, Ctrl+E or the Merge tool) and closed lassos. Ctrl+Z right after first moves the area back to the generated colours, still merged; a second Ctrl+Z undoes the merge (or opens the lasso again).
+- **Changing a locked area:** merge it with other areas to grow it, or lasso across it to cut a new locked area out of it. A gap line, seed or eraser stroke inside a locked area re-flats just that area with the next flat and locks the pieces again; the piece covering most of it keeps its colour. (A lasso area is not split by a gap line.)
+- **Unlock:** select it and press **Unlock** (or K). It goes back to the generated colours without the merges and lassos that made it, so it is worked out from scratch.
+
+Locks are saved in the project file and reopen exactly as they were.
+
+## Firefox
+
+Two things work differently in Firefox:
+
+- **Saving makes a new file every time.** Firefox doesn't let a web page write back to a file, so each **Save project** (Ctrl+S) is a new download: `page.flater`, then `page(1).flater`, and so on. Open the newest one to carry on. To replace the same file each time, turn on *Always ask you where to save files* in Firefox's settings (General › Files and Applications) and pick the old file when it asks. Chrome and Edge overwrite the file without asking.
+- **Ctrl+D bookmarks the page.** Firefox's own Ctrl+D shortcut has to be removed for Ctrl+D to deselect in Flater. Esc clears the selection too, with no change to Firefox.
 
 ## Files
 

@@ -124,6 +124,18 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 #palette .sw { width: 22px; height: 16px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.35); }
 #palette .hex { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 #palette .px { color: var(--muted); font-size: 11.5px; }
+/* section headings in the colour list: locked areas first, then the generated ones */
+#palette li.pal-sec { display: flex; align-items: center; gap: 6px; padding: 10px 14px 4px; cursor: default; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+#palette li.pal-sec:hover { background: none; }
+#palette li.pal-sec span { margin-left: auto; font-weight: 400; letter-spacing: 0; }
+#palette li.pal-empty { display: block; padding: 2px 14px 8px; cursor: default; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+#palette li.pal-empty:hover { background: none; }
+#palette li.pal-empty kbd { font: 11px ui-monospace, Consolas, monospace; color: var(--text); padding: 0 4px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; }
+#palette .lk { width: 9px; height: 11px; margin-left: 7px; vertical-align: -1px; color: #ffd400; }
+#palette li.pal-sec .lk { margin: 0; color: var(--muted); }
+.sel-btns { display: flex; gap: 6px; }
+.sel-btns .btn[hidden] { display: none; }
+.sel-keys > span[hidden] { display: none; }
 
 #statusbar { display: flex; align-items: center; gap: 18px; padding: 0 12px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #hoverOut { display: flex; align-items: center; gap: 6px; }

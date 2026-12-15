@@ -15,7 +15,12 @@
     gray: null,              // Uint8Array, paper = 255
     ink: null,               // Uint8Array 0/1 at current threshold
     params: { threshold: 128, gap: 4, minRegion: 300, solid: 8, thin: 0, openMerge: true },
-    edits: { strokes: [], seeds: [], merges: [], lassos: [] },
+    edits: { strokes: [], seeds: [], merges: [], lassos: [], locks: [] },
+    masks: new Map(),        // lock id -> pixel mask (run lengths: start, length, ...); never changed once made
+    lockLo: 0, lockHi: 0,    // labels lockLo+1 .. lockHi in S.labels are locked areas
+    lockIds: [],             // lock id of each of those labels
+    lockOf: null,            // Int32Array pixel -> 1 + index in lockIds (0 = not locked)
+    pendingRelock: null,     // { ids, key }: locked areas a gap line / seed touched, re-flatted with the next flat
     K: 0,                    // labels after lassos, merges and splits (S.base.K and up)
     colors: null,            // Uint32Array label -> 0xRRGGBB for S.labels
     lassoLabels: [],         // label of each lasso area in S.labels
@@ -219,7 +224,10 @@
     S.name = P ? P.name : name.replace(/\.[^.]+$/, '');
     S.src = srcInfo;
     S.w = w; S.h = h; S.N = N; S.gray = gray;
-    S.edits = P ? P.edits : { strokes: [], seeds: [], merges: [], lassos: [] };
+    S.edits = P ? P.edits : { strokes: [], seeds: [], merges: [], lassos: [], locks: [] };
+    S.masks = new Map();
+    if (P && P.masks) Object.keys(P.masks).forEach(function (id) { S.masks.set(id, P.masks[id]); });
+    S.lockLo = S.lockHi = 0; S.lockIds = []; S.lockOf = null; S.pendingRelock = null;
     S.undo = P ? P.undo : []; S.redo = P ? P.redo : [];
     S.base = null; S.labels = null; S.regions = []; S.sel = []; S.baseKey = null;
     dropLasso();
@@ -302,7 +310,7 @@
   /* ------------------------------------------------------------------ */
   function fullEdits(ed) {
     ed = ed || {};
-    return { strokes: ed.strokes || [], seeds: ed.seeds || [], merges: ed.merges || [], lassos: ed.lassos || [] };
+    return { strokes: ed.strokes || [], seeds: ed.seeds || [], merges: ed.merges || [], lassos: ed.lassos || [], locks: ed.locks || [] };
   }
 
   // Turn the worker's labels into what the user sees, replaying their edits in the order they were made:
@@ -339,25 +347,45 @@
     });
     paintLassosUpTo(Infinity);
 
-    // colours per unit (worker area or lasso), before merging; a lasso keeps the colour it was given
-    // unless the flat now uses it
-    var colors = new Uint32Array(K + 1);
+    // a gap line, seed or eraser was used inside locked areas: work just those areas out again from
+    // this flat (merges included) and lock the result
+    var rl = S.pendingRelock;
+    if (rl && S.baseKey === inputsSig() && rl.key === strokesKey()) { S.pendingRelock = null; relock(rl.ids, lab, find); }
+
+    // colours per unit (worker area or lasso), then per locked area. Locked colours never change: a unit
+    // that has one gets a new colour, and so does a lasso whose colour the flat now uses.
+    var locks = S.edits.locks.filter(function (lk) { return S.masks.has(lk.id); }), nL = locks.length;
+    var colors = new Uint32Array(K + nL + 1);
     colors.set(S.base.colors.subarray(0, K0 + 1));
+    var lockSet = new Set();
+    locks.forEach(function (lk, k) { colors[K + 1 + k] = lk.c >>> 0; lockSet.add(lk.c >>> 0); });
+    for (l = 1; l <= K0; l++) if (lockSet.has(colors[l])) colors[l] = freshColor(colors, []);
     var used = new Set(Array.prototype.slice.call(colors, 1));
     lassos.forEach(function (ls, k) {
       var c = ls.c >>> 0;
       if (!c || used.has(c)) c = freshColor(colors, []);
       colors[K0 + 1 + k] = c; used.add(c);
     });
+
+    // locked areas go on top, exactly as they were locked
+    if (!S.lockOf || S.lockOf.length !== N) S.lockOf = new Int32Array(N); else S.lockOf.fill(0);
+    var lockOf = S.lockOf, cut = new Uint8Array(K + 1);
+    locks.forEach(function (lk, k) {
+      var L = K + 1 + k;
+      eachRun(S.masks.get(lk.id), function (p) { if (lab[p] <= K) cut[lab[p]] = 1; lab[p] = L; lockOf[p] = k + 1; });
+    });
     var Ku = K;
-    if (lassos.length) {
-      var res = splitPieces(lab, K, colors);
+    K += nL;
+    if (lassos.length || nL) {
+      var res = splitPieces(lab, K, colors, Ku, Ku + nL, cut);
       K = res.K; colors = res.colors;
     }
     var map = new Int32Array(K + 1);
     for (l = 1; l <= K; l++) map[l] = l <= Ku ? find(l) : l;
     for (i = 0; i < N; i++) lab[i] = map[lab[i]];
     S.lassoLabels = lassos.map(function (ls, k) { return map[K0 + 1 + k]; });
+    S.lockLo = Ku; S.lockHi = Ku + nL;
+    S.lockIds = locks.map(function (lk) { return lk.id; });
     S.K = K; S.colors = colors;
     computeRegions();
     renderFlat();
@@ -389,7 +417,11 @@
 
   // Make each label one 4-connected piece: its largest piece keeps the label; other pieces of at least
   // Smallest area get a new label and colour, smaller ones join the neighbour they share most border with.
-  function splitPieces(lab, K, colors) {
+  // Labels lo+1 .. hi are locked areas: never split or changed, though what is left of an area a locked
+  // one cut into (cut[label]), when smaller than Smallest area and only touching locked areas, joins
+  // them: slivers left in the ink when the page is re-flatted.
+  function splitPieces(lab, K, colors, lo, hi, cut) {
+    lo = lo || 0; hi = hi || 0;
     var N = S.N, w = S.w, comp = new Int32Array(N), stack = new Int32Array(N), sizes = [0], owner = [0], best = new Int32Array(K + 1);
     var nc = 0, i;
     for (var s = 0; s < N; s++) {
@@ -407,16 +439,18 @@
       sizes.push(size); owner.push(L);
       if (!best[L] || size > sizes[best[L]]) best[L] = nc;
     }
-    if (nc === countLabels(best)) return { K: K, colors: colors };
-    var minR = S.params.minRegion, newLab = new Int32Array(nc + 1), extra = [];
+    if (hi <= lo && nc === countLabels(best)) return { K: K, colors: colors };
+    var minR = S.params.minRegion, newLab = new Int32Array(nc + 1), extra = [], tiny = new Uint8Array(nc + 1);
+    var locked = function (L) { return L > lo && L <= hi; };
     for (var c = 1; c <= nc; c++) {
-      if (best[owner[c]] === c) newLab[c] = owner[c];
+      if (locked(owner[c])) newLab[c] = owner[c];
+      else if (best[owner[c]] === c) { newLab[c] = owner[c]; if (cut && cut[owner[c]] && sizes[c] < minR) tiny[c] = 1; }
       else if (sizes[c] >= minR) { newLab[c] = K + 1 + extra.length; extra.push(c); }
       else newLab[c] = -1; // decided below, by border vote
     }
     var votes = new Map();
     for (i = 0; i < N; i++) {
-      var ci = comp[i]; if (newLab[ci] !== -1) continue;
+      var ci = comp[i]; if (newLab[ci] !== -1 && !tiny[ci]) continue;
       var xi = i % w;
       [xi > 0 ? i - 1 : -1, xi < w - 1 ? i + 1 : -1, i - w, i + w].forEach(function (j2) {
         if (j2 < 0 || j2 >= N || comp[j2] === ci) return;
@@ -424,11 +458,18 @@
         m.set(comp[j2], (m.get(comp[j2]) || 0) + 1);
       });
     }
-    // a small piece joins its biggest neighbour that is not itself a small piece being moved
+    // a small piece joins its biggest neighbour that is not itself a small piece being moved, preferring
+    // areas that are not locked; a small area that only touches locked areas joins one of them
     votes.forEach(function (m, ci2) {
-      var bestN = 0, to = 0;
-      m.forEach(function (v, cj) { if (newLab[cj] !== -1 && v > bestN) { bestN = v; to = newLab[cj]; } });
-      newLab[ci2] = to || owner[ci2];
+      var bestU = 0, toU = 0, bestL = 0, toL = 0;
+      m.forEach(function (v, cj) {
+        var t = newLab[cj];
+        if (t === -1 || tiny[cj]) return;
+        if (locked(owner[cj])) { if (v > bestL) { bestL = v; toL = t; } }
+        else if (v > bestU) { bestU = v; toU = t; }
+      });
+      if (tiny[ci2]) { if (!toU && toL) newLab[ci2] = toL; }
+      else newLab[ci2] = toU || toL || owner[ci2];
     });
     for (c = 1; c <= nc; c++) if (newLab[c] === -1) newLab[c] = owner[c];
     for (i = 0; i < N; i++) lab[i] = newLab[comp[i]];
@@ -468,6 +509,257 @@
       if (md > pickScore) { pickScore = md; pick = c; }
     }
     return pick;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Locked areas                                                       */
+  /* ------------------------------------------------------------------ */
+  // A locked area is a pixel mask with a fixed colour. It is painted over the flat as it is, so sliders,
+  // re-flatting and reopening the project never change it. Masks are kept apart from the edits (which
+  // only name them by id) so undo snapshots stay small; a mask is never changed, only replaced.
+  var maskSeq = 0;
+  function addMask(rle) {
+    var id = 'm' + Date.now().toString(36) + (++maskSeq).toString(36) + Math.random().toString(36).slice(2, 5);
+    S.masks.set(id, rle);
+    return id;
+  }
+  function eachRun(rle, cb) {
+    for (var k = 0; k < rle.length; k += 2) for (var p = rle[k], e = p + rle[k + 1]; p < e; p++) cb(p);
+  }
+  // Run-length masks for every key keyOf(pixel) returns (0 = none), in one pass over the page.
+  function masksBy(keyOf) {
+    var out = new Map(), N = S.N, cur = 0, st = 0;
+    for (var p = 0; p <= N; p++) {
+      var k = p < N ? keyOf(p) : 0;
+      if (k === cur) continue;
+      if (cur) { var a = out.get(cur); if (!a) out.set(cur, a = []); a.push(st, p - st); }
+      cur = k; st = p;
+    }
+    out.forEach(function (a, k) { out.set(k, Uint32Array.from(a)); });
+    return out;
+  }
+  function maskOfPixels(px) {
+    var s = Int32Array.from(px).sort(), runs = [];
+    for (var i = 0; i < s.length; i++) {
+      var n = runs.length;
+      if (n && runs[n - 2] + runs[n - 1] === s[i]) runs[n - 1]++;
+      else if (!n || runs[n - 2] + runs[n - 1] < s[i]) runs.push(s[i], 1);
+    }
+    return Uint32Array.from(runs);
+  }
+  // 4-connected pieces of a mask, leaving out the `drop` pixels; biggest first, as pixel lists.
+  function maskPieces(rle, drop) {
+    var w = S.w, N = S.N, on = new Uint8Array(N), pieces = [];
+    eachRun(rle, function (p) { if (!drop || !drop[p]) on[p] = 1; });
+    eachRun(rle, function (s0) {
+      if (on[s0] !== 1) return;
+      var px = [s0]; on[s0] = 2;
+      for (var t = 0; t < px.length; t++) {
+        var q = px[t], x = q % w;
+        if (x > 0 && on[q - 1] === 1) { on[q - 1] = 2; px.push(q - 1); }
+        if (x < w - 1 && on[q + 1] === 1) { on[q + 1] = 2; px.push(q + 1); }
+        if (q >= w && on[q - w] === 1) { on[q - w] = 2; px.push(q - w); }
+        if (q + w < N && on[q + w] === 1) { on[q + w] = 2; px.push(q + w); }
+      }
+      pieces.push(px);
+    });
+    pieces.sort(function (a, b) { return b.length - a.length; });
+    return pieces;
+  }
+  function isLockLabel(L) { return L > S.lockLo && L <= S.lockHi; }
+  function lockIdOf(L) { return isLockLabel(L) ? S.lockIds[L - S.lockLo - 1] : null; }
+  function labelOfLock(id) { var k = S.lockIds.indexOf(id); return k >= 0 ? S.lockLo + 1 + k : 0; }
+  function lockAt(p) { var k = S.lockOf ? S.lockOf[p] : 0; return k ? S.lockIds[k - 1] : null; }
+  function allColors() {
+    var a = Array.prototype.slice.call(S.colors || []);
+    S.edits.locks.forEach(function (lk) { a.push(lk.c >>> 0); });
+    return Uint32Array.from(a);
+  }
+  function selectLocks(ids) {
+    S.sel = ids.map(labelOfLock).filter(function (L) { return L && S.regionByLabel[L] >= 0; });
+    updateSelectionUi();
+    renderHighlight();
+  }
+  function strokesKey() { return JSON.stringify([S.edits.strokes, S.edits.seeds]); }
+
+  // Lock the selected areas, each on its own with its own colour (K or the Lock button).
+  function lockSelected() {
+    var labs = S.sel.filter(function (L) { return !isLockLabel(L); });
+    if (!labs.length || !S.labels) return false;
+    var on = new Uint8Array(S.K + 1);
+    labs.forEach(function (L) { on[L] = 1; });
+    var lab = S.labels, ms = masksBy(function (p) { return on[lab[p]] ? lab[p] : 0; });
+    var keepIds = S.sel.map(lockIdOf).filter(Boolean), add = [];
+    labs.forEach(function (L) { var m = ms.get(L); if (m) add.push({ id: addMask(m), c: S.colors[L] >>> 0 }); });
+    commit(function (ed) { add.forEach(function (e) { ed.locks.push(e); }); }, false);
+    selectLocks(keepIds.concat(add.map(function (e) { return e.id; })));
+    status(add.length === 1 ? 'Locked ' + hex(add[0].c) : 'Locked ' + add.length + ' areas');
+    return true;
+  }
+  // Unlock the selected locked areas. They go back to the generated flat, without the merges and
+  // lassos that made them, so they are worked out from scratch.
+  function unlockSelected() {
+    var ids = S.sel.map(lockIdOf).filter(Boolean);
+    if (!ids.length) return false;
+    var N = S.N, w = S.w, h = S.h, inM = new Uint8Array(N);
+    ids.forEach(function (id) { eachRun(S.masks.get(id), function (p) { inM[p] = 1; }); });
+    var inside = function (pt) { var x = pt[0] | 0, y = pt[1] | 0; return x >= 0 && y >= 0 && x < w && y < h && inM[y * w + x]; };
+    var dropped = 0;
+    commit(function (ed) {
+      var keep = ed.merges.map(function (pts) { return !pts.some(inside); });
+      var before = [0];
+      keep.forEach(function (k, i) { before[i + 1] = before[i] + (k ? 1 : 0); });
+      var lassos = ed.lassos.filter(function (ls) {
+        var n = 0, t = 0;
+        fillPolygon(ls.pts, function (p) { t++; if (inM[p]) n++; });
+        return !(t && n * 2 > t);
+      }).map(function (ls) {
+        var o = { pts: ls.pts, at: before[Math.min(ls.at || 0, keep.length)], c: ls.c };
+        if (ls.sg) o.sg = ls.sg;
+        return o;
+      });
+      dropped = (ed.merges.length - before[keep.length]) + (ed.lassos.length - lassos.length);
+      ed.merges = ed.merges.filter(function (pts, i) { return keep[i]; });
+      ed.lassos = lassos;
+      ed.locks = ed.locks.filter(function (lk) { return ids.indexOf(lk.id) < 0; });
+    }, false);
+    select(0);
+    status('Unlocked ' + (ids.length === 1 ? 'one area' : ids.length + ' areas') + (dropped ? ', dropping the merges and lassos that made ' + (ids.length === 1 ? 'it' : 'them') : ''));
+    return true;
+  }
+  // K: lock the selection, or unlock it when everything selected is already locked.
+  function toggleLock() {
+    if (!S.sel.length) { status('Select areas first, then press K to lock them'); return; }
+    if (!lockSelected()) unlockSelected();
+  }
+
+  // Merging always locks the result: one undo step for the merge, one for the lock, so Ctrl+Z first
+  // moves the merged area back to the generated colours.
+  function mergeAndLock(labs, pts) {
+    var keep = labs[0], c = S.colors[keep] >>> 0, n = labs.length;
+    var on = new Uint8Array(S.K + 1), lab = S.labels;
+    labs.forEach(function (L) { on[L] = 1; });
+    var mask = masksBy(function (p) { return on[lab[p]]; }).get(1);
+    var oldIds = labs.map(lockIdOf).filter(Boolean);
+    commit(function (ed) { ed.merges.push(pts); }, false);
+    if (!mask) return;
+    var id = addMask(mask);
+    commit(function (ed) {
+      ed.locks = ed.locks.filter(function (lk) { return oldIds.indexOf(lk.id) < 0; });
+      ed.locks.push({ id: id, c: c });
+    }, false);
+    selectLocks([id]);
+    status('Merged ' + n + ' areas into ' + hex(c) + ' and locked it');
+  }
+
+  // A closed lasso is locked too (its own undo step). It cuts its shape out of locked areas under it.
+  // A locked area can be several islands (a merge of areas that do not touch): every island stays in
+  // it, and only the pieces the lasso cuts off an island get their own colour (slivers go to the lasso).
+  function lockLasso(pts, c) {
+    var N = S.N, inP = new Uint8Array(N), hit = new Set();
+    fillPolygon(pts, function (p) { inP[p] = 1; var id = lockAt(p); if (id) hit.add(id); });
+    var minR = S.params.minRegion, pal = allColors(), repl = [], isl = new Int32Array(N);
+    hit.forEach(function (id) {
+      var mask = S.masks.get(id), col = (S.edits.locks.filter(function (lk) { return lk.id === id; })[0] || {}).c >>> 0;
+      maskPieces(mask, null).forEach(function (px, k) { px.forEach(function (p) { isl[p] = k + 1; }); });
+      var rest = maskPieces(mask, inP), main = new Map(), keep = [];
+      rest.forEach(function (px) { if (!main.has(isl[px[0]])) main.set(isl[px[0]], px); }); // biggest first
+      rest.forEach(function (px) {
+        if (main.get(isl[px[0]]) === px) { for (var i = 0; i < px.length; i++) keep.push(px[i]); return; }
+        if (px.length < minR) { px.forEach(function (p) { inP[p] = 1; }); return; }
+        var cc = freshColor(pal, []);
+        pal = Uint32Array.from(Array.prototype.slice.call(pal).concat([cc]));
+        repl.push({ id: addMask(maskOfPixels(px)), c: cc });
+      });
+      if (keep.length) repl.unshift({ id: addMask(maskOfPixels(keep)), c: col });
+    });
+    var px = [];
+    for (var p = 0; p < N; p++) if (inP[p]) px.push(p);
+    if (!px.length) return;
+    var id = addMask(maskOfPixels(px)), gone = [];
+    hit.forEach(function (h) { gone.push(h); });
+    commit(function (ed) {
+      ed.locks = ed.locks.filter(function (lk) { return gone.indexOf(lk.id) < 0; }).concat(repl);
+      ed.locks.push({ id: id, c: c >>> 0 });
+    }, false);
+    selectLocks([id]);
+  }
+
+  // Locked areas under a gap line or eraser stroke (or at a seed) are re-flatted when the new flat comes.
+  function locksUnderStroke(st) {
+    var ids = new Set();
+    if (!S.lockOf) return [];
+    stampStroke(st, function (p) { var id = lockAt(p); if (id) ids.add(id); });
+    return Array.from(ids);
+  }
+  function relockLater(ids) {
+    if (ids.length) S.pendingRelock = { ids: ids, key: strokesKey() };
+  }
+
+  // Work locked areas out again inside their own outline from the new flat (merges and lassos included):
+  // pieces smaller than Smallest area join a neighbouring piece, each piece is locked again, and the
+  // piece that covers most of an old locked area keeps its colour. Not an undo step of its own: it
+  // belongs to the gap line or seed that caused it.
+  function relock(ids, lab, find) {
+    var locks = S.edits.locks, N = S.N, w = S.w, idx = [];
+    ids.forEach(function (id) { for (var k = 0; k < locks.length; k++) if (locks[k].id === id && S.masks.has(id)) idx.push(k); });
+    if (!idx.length) return;
+    var inR = new Int32Array(N);
+    idx.forEach(function (k, j) { eachRun(S.masks.get(locks[k].id), function (p) { inR[p] = j + 1; }); });
+    // a piece is what one area of the new flat covers of one old locked area, islands and all: a merge
+    // of areas that do not touch stays one piece, and separate locked areas are never joined
+    var comp = new Int32Array(N), sizes = [0], nc = 0, keyOf = new Map();
+    for (var s0 = 0; s0 < N; s0++) {
+      if (!inR[s0]) continue;
+      var key0 = find(lab[s0]) * 65536 + inR[s0], g = keyOf.get(key0);
+      if (!g) { g = ++nc; keyOf.set(key0, g); sizes.push(0); }
+      comp[s0] = g; sizes[g]++;
+    }
+    var minR = S.params.minRegion, big = new Uint8Array(nc + 1), largest = 1, c;
+    for (c = 1; c <= nc; c++) { if (sizes[c] >= minR) big[c] = 1; if (sizes[c] > sizes[largest]) largest = c; }
+    big[largest] = 1;
+    var votes = new Map();
+    for (var i = 0; i < N; i++) {
+      var ci = comp[i]; if (!ci || big[ci]) continue;
+      var xi = i % w;
+      [xi > 0 ? i - 1 : -1, xi < w - 1 ? i + 1 : -1, i - w, i + w].forEach(function (j2) {
+        if (j2 < 0 || j2 >= N || !comp[j2] || !big[comp[j2]]) return;
+        var m = votes.get(ci) || new Map(); votes.set(ci, m);
+        m.set(comp[j2], (m.get(comp[j2]) || 0) + 1);
+      });
+    }
+    var to = new Int32Array(nc + 1);
+    for (c = 1; c <= nc; c++) to[c] = big[c] ? c : largest;
+    votes.forEach(function (m, ci2) { var bn = 0; m.forEach(function (v, cj) { if (v > bn) { bn = v; to[ci2] = cj; } }); });
+    // which old locked area each final piece overlaps most: that one hands over its colour
+    var over = new Map();
+    for (i = 0; i < N; i++) {
+      if (!comp[i]) continue;
+      var key = to[comp[i]] * 65536 + inR[i];
+      over.set(key, (over.get(key) || 0) + 1);
+    }
+    var pairs = [];
+    over.forEach(function (n, key) { pairs.push([n, Math.floor(key / 65536), key % 65536]); });
+    pairs.sort(function (a, b) { return b[0] - a[0]; });
+    var colOf = new Map(), usedOld = new Set();
+    pairs.forEach(function (pr) {
+      if (colOf.has(pr[1]) || usedOld.has(pr[2])) return;
+      colOf.set(pr[1], locks[idx[pr[2] - 1]].c >>> 0); usedOld.add(pr[2]);
+    });
+    var pal = allColors();
+    var ms = masksBy(function (p) { return comp[p] ? to[comp[p]] : 0; }), fresh = [];
+    ms.forEach(function (rle, piece) {
+      var cc = colOf.get(piece);
+      if (cc == null) { cc = freshColor(pal, []); pal = Uint32Array.from(Array.prototype.slice.call(pal).concat([cc])); }
+      fresh.push({ id: addMask(rle), c: cc });
+    });
+    var first = Math.min.apply(null, idx), out = [];
+    locks.forEach(function (lk, k) {
+      if (k === first) fresh.forEach(function (e) { out.push(e); });
+      if (idx.indexOf(k) < 0) out.push(lk);
+    });
+    S.edits.locks = out;
+    afterFlatNote = 'Re-flatted ' + (idx.length === 1 ? 'a locked area' : idx.length + ' locked areas') + ' and locked ' + (fresh.length === 1 ? 'it' : 'the ' + fresh.length + ' pieces') + ' again';
   }
 
   function computeRegions() {
@@ -611,25 +903,29 @@
 
   // Rasterise the gap-line strokes into S.barrier (hard-edged discs, no anti-aliasing).
   function rasterizeBarrier() {
-    var m = S.barrier, w = S.w, h = S.h;
+    var m = S.barrier;
     m.fill(0);
     S.edits.strokes.forEach(function (st) {
-      var val = st.kind === 'barrier' ? 1 : 0, r = st.size / 2, pts = st.pts;
-      var offs = disc(r);
-      var stamp = function (cx, cy) {
-        cx = Math.round(cx); cy = Math.round(cy);
-        for (var k = 0; k < offs.length; k += 2) {
-          var x = cx + offs[k], y = cy + offs[k + 1];
-          if (x >= 0 && y >= 0 && x < w && y < h) m[y * w + x] = val;
-        }
-      };
-      if (pts.length === 2) stamp(pts[0], pts[1]);
-      for (var i = 2; i < pts.length; i += 2) {
-        var ax = pts[i - 2], ay = pts[i - 1], bx = pts[i], by = pts[i + 1];
-        var n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / Math.max(0.5, r * 0.5)));
-        for (var t = 0; t <= n; t++) stamp(ax + (bx - ax) * t / n, ay + (by - ay) * t / n);
-      }
+      var val = st.kind === 'barrier' ? 1 : 0;
+      stampStroke(st, function (p) { m[p] = val; });
     });
+  }
+  // Every pixel a stroke covers (hard-edged discs along it).
+  function stampStroke(st, cb) {
+    var w = S.w, h = S.h, r = st.size / 2, pts = st.pts, offs = disc(r);
+    var stamp = function (cx, cy) {
+      cx = Math.round(cx); cy = Math.round(cy);
+      for (var k = 0; k < offs.length; k += 2) {
+        var x = cx + offs[k], y = cy + offs[k + 1];
+        if (x >= 0 && y >= 0 && x < w && y < h) cb(y * w + x);
+      }
+    };
+    if (pts.length === 2) stamp(pts[0], pts[1]);
+    for (var i = 2; i < pts.length; i += 2) {
+      var ax = pts[i - 2], ay = pts[i - 1], bx = pts[i], by = pts[i + 1];
+      var n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / Math.max(0.5, r * 0.5)));
+      for (var t = 0; t <= n; t++) stamp(ax + (bx - ax) * t / n, ay + (by - ay) * t / n);
+    }
   }
   function disc(r) {
     var out = [], R = Math.ceil(r);
@@ -678,15 +974,22 @@
     if (!regs.length) { ul.innerHTML = ''; $('#selBar').hidden = true; $('#palStats').textContent = S.gray ? 'Generating…' : 'Open an ink page to start.'; return; }
     var smallest = regs[regs.length - 1].area;
     $('#palStats').textContent = 'Every colour is used by exactly one area. Smallest area: ' + fmt(smallest) + ' px². Click to highlight, Shift-click to select several, double-click to zoom.';
-    var html = new Array(regs.length);
-    for (var i = 0; i < regs.length; i++) {
-      var r = regs[i], hx = hex(r.color);
-      html[i] = '<li data-l="' + r.label + '"' + (S.sel.indexOf(r.label) >= 0 ? ' class="sel"' : '') + '><span class="sw" style="background:' + hx + '"></span><span class="hex">' + hx + '</span><span class="px">' + fmt(r.area) + ' px²</span></li>';
-    }
+    var html = [], locked = [], free = [];
+    regs.forEach(function (r) { (isLockLabel(r.label) ? locked : free).push(r); });
+    var row = function (r, lk) {
+      var hx = hex(r.color);
+      html.push('<li data-l="' + r.label + '"' + (S.sel.indexOf(r.label) >= 0 ? ' class="sel"' : '') + '><span class="sw" style="background:' + hx + '"></span><span class="hex">' + hx + (lk ? LOCK_ICON : '') + '</span><span class="px">' + fmt(r.area) + ' px²</span></li>');
+    };
+    html.push('<li class="pal-sec">' + LOCK_ICON + 'Locked<span>' + locked.length + '</span></li>');
+    if (!locked.length) html.push('<li class="pal-empty">Nothing locked yet. Select areas and press <kbd>K</kbd>; merges and lassos lock themselves.</li>');
+    locked.forEach(function (r) { row(r, true); });
+    html.push('<li class="pal-sec">Generated<span>' + free.length + '</span></li>');
+    free.forEach(function (r) { row(r, false); });
     ul.innerHTML = html.join('');
     updateSelectionUi();
   }
   function fmt(n) { return Math.round(n).toLocaleString(); }
+  var LOCK_ICON = '<svg class="lk" viewBox="0 0 10 12" aria-label="locked"><path d="M2.5 5V3.5a2.5 2.5 0 0 1 5 0V5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="1" y="5" width="8" height="6.5" rx="1.2" fill="currentColor"/></svg>';
 
   // L = 0 clears. add (Shift-click) toggles L in a multi-selection; otherwise L becomes the only selection
   // (clicking the only selected area again deselects it).
@@ -706,11 +1009,15 @@
     $$('#palette li.sel').forEach(function (li) { li.classList.remove('sel'); });
     S.sel.forEach(function (L) { var li = $('#palette li[data-l="' + L + '"]'); if (li) li.classList.add('sel'); });
     var n = S.sel.length;
-    $('#selBar').hidden = n < 2;
-    if (n >= 2) {
-      var area = 0;
-      S.sel.forEach(function (L) { var r = S.regions[S.regionByLabel[L]]; if (r) area += r.area; });
-      $('#selText').innerHTML = '<b>' + n + ' selected</b><small>' + fmt(area) + ' px²</small>';
+    $('#selBar').hidden = n < 1;
+    if (n >= 1) {
+      var area = 0, nLocked = 0;
+      S.sel.forEach(function (L) { var r = S.regions[S.regionByLabel[L]]; if (r) area += r.area; if (isLockLabel(L)) nLocked++; });
+      $('#selText').innerHTML = '<b>' + n + ' selected</b><small>' + fmt(area) + ' px²' + (nLocked ? ' · ' + (nLocked === n ? (n === 1 ? 'locked' : 'all locked') : nLocked + ' locked') : '') + '</small>';
+      $('#btnMergeSel').hidden = n < 2;
+      $('#btnLockSel').hidden = nLocked === n;
+      $('#btnUnlockSel').hidden = !nLocked;
+      $('#keyMerge').hidden = n < 2;
     }
   }
 
@@ -730,21 +1037,19 @@
   }
   function mergeSelected() {
     if (S.sel.length < 2 || !S.labels) return;
-    var pts = S.sel.map(innerPoint).filter(Boolean), keep = S.sel[0], n = S.sel.length;
-    commit(function (ed) { ed.merges.push(pts); }, false);
-    S.sel = S.regionByLabel[keep] >= 0 ? [keep] : [];
-    updateSelectionUi();
-    renderHighlight();
-    status('Merged ' + n + ' areas into ' + hex(S.colors[keep]));
+    var labs = S.sel.slice();
+    mergeAndLock(labs, labs.map(innerPoint).filter(Boolean));
   }
   $('#btnMergeSel').addEventListener('click', mergeSelected);
+  $('#btnLockSel').addEventListener('click', lockSelected);
+  $('#btnUnlockSel').addEventListener('click', unlockSelected);
 
   $('#palette').addEventListener('click', function (e) {
-    var li = e.target.closest('li'); if (!li) return;
+    var li = e.target.closest('li'); if (!li || !li.dataset.l) return;
     select(+li.dataset.l, false, e.shiftKey);
   });
   $('#palette').addEventListener('dblclick', function (e) {
-    var li = e.target.closest('li'); if (!li) return;
+    var li = e.target.closest('li'); if (!li || !li.dataset.l) return;
     var L = +li.dataset.l;
     if (S.sel.indexOf(L) < 0) select(L, false);
     zoomToRegion(L);
@@ -815,7 +1120,7 @@
   /* Tools & pointer                                                    */
   /* ------------------------------------------------------------------ */
   var TOOL_HINTS = {
-    pick: 'Click an area to highlight its colour in the list. Shift-click more areas, then press Enter or Ctrl+E (or Merge) to make them one colour. Ctrl+D deselects. Drag, middle-drag or hold Space to pan. Scroll to move up and down, Shift + scroll to move sideways, Ctrl + scroll to zoom.',
+    pick: 'Click an area to highlight its colour in the list. Shift-click more areas, then press Enter or Ctrl+E (or Merge) to make them one colour; merged areas are locked. K locks or unlocks the selection: locked areas keep their shape and colour whatever the sliders do. Ctrl+D deselects. Drag, middle-drag or hold Space to pan. Scroll to move up and down, Shift + scroll to move sideways, Ctrl + scroll to zoom.',
     merge: 'Drag across areas that should be one colour. Every area the stroke touches is merged into the first one.',
     barrier: 'Draw over a break in an outline. Areas re-split along the line. The line is a guide only; it is not exported.',
     erase: 'Drag over gap lines or seeds to remove them.',
@@ -929,11 +1234,19 @@
     } else if (d.mode === 'merge') {
       d.line.remove();
       if (d.pts.length >= 2) {
-        commit(function (ed) { ed.merges.push(d.pts.map(function (q) { return [Math.floor(q[0]), Math.floor(q[1])]; })); }, false);
-        status('Merged ' + d.pts.length + ' areas');
+        var mLabs = d.pts.map(function (q) { return labelAt(q[0], q[1]); });
+        mergeAndLock(mLabs, d.pts.map(function (q) { return [Math.floor(q[0]), Math.floor(q[1])]; }));
       }
     } else if (d.mode === 'stroke') {
-      var stroke = { kind: d.kind, size: d.size, pts: d.pts };
+      var stroke = { kind: d.kind, size: d.size, pts: d.pts }, touched = locksUnderStroke(stroke);
+      if (d.kind === 'erase') {
+        var rr0 = d.size / 2 + 4;
+        S.edits.seeds.forEach(function (sd) {
+          for (var i0 = 0; i0 < d.pts.length; i0 += 2) if (Math.hypot(sd[0] - d.pts[i0], sd[1] - d.pts[i0 + 1]) <= rr0) {
+            var id0 = lockAt(sd[1] * S.w + sd[0]); if (id0 && touched.indexOf(id0) < 0) touched.push(id0); break;
+          }
+        });
+      }
       commit(function (ed) {
         ed.strokes.push(stroke);
         if (d.kind === 'erase') {
@@ -944,11 +1257,16 @@
           });
         }
       }, true);
+      relockLater(touched);
     } else if (d.mode === 'lasso') {
       lassoRelease(d, e && e.type === 'pointerup' ? imgPt(e) : null);
     } else if (d.mode === 'seed') {
       var x = Math.floor(d.pt[0]), y = Math.floor(d.pt[1]);
-      if (x >= 0 && y >= 0 && x < S.w && y < S.h) commit(function (ed) { ed.seeds.push([x, y]); }, true);
+      if (x >= 0 && y >= 0 && x < S.w && y < S.h) {
+        var sid = lockAt(y * S.w + x);
+        commit(function (ed) { ed.seeds.push([x, y]); }, true);
+        if (sid) relockLater([sid]);
+      }
     }
   }
   vp.addEventListener('pointerup', endDrag);
@@ -1158,7 +1476,9 @@
     if (!count) { status('That lasso holds no whole pixel'); return false; }
     var c = freshColor(S.colors, near);
     commit(function (ed) { ed.lassos.push({ pts: pts, at: ed.merges.length, c: c, sg: sg }); }, false);
-    selectNewLasso();
+    lockLasso(pts, c);
+    var L = S.sel[0], r = L && S.regions[S.regionByLabel[L]];
+    status('New area ' + hex(c) + (r ? ' · ' + fmt(r.area) + ' px²' : '') + ', locked');
     return true;
   }
   function selectNewLasso() {
@@ -1215,6 +1535,7 @@
     if (lassoOpen()) { lassoUndoStep(); return; }
     if (!S.undo.length) return;
     dropLasso();
+    S.pendingRelock = null;
     var was = S.edits, before = inputsKey(S.edits);
     S.redo.push(JSON.stringify(S.edits));
     S.edits = fullEdits(JSON.parse(S.undo.pop()));
@@ -1237,6 +1558,7 @@
     if (lassoOpen() && !reclose) return;
     if (!S.redo.length) return;
     dropLasso();
+    S.pendingRelock = null;
     var before = inputsKey(S.edits);
     S.undo.push(JSON.stringify(S.edits));
     S.edits = fullEdits(JSON.parse(S.redo.pop()));
@@ -1430,6 +1752,7 @@
       params: JSON.parse(JSON.stringify(S.params)),
       edits: JSON.parse(JSON.stringify(S.edits)),
       undo: S.undo.slice(), redo: S.redo.slice(),
+      masks: usedMasks(),
       view: { z: S.view.z, tx: S.view.tx, ty: S.view.ty },
       viewMode: S.viewMode,
       inkOpacity: +$('#inkOpacity').value,
@@ -1443,9 +1766,18 @@
       return P;
     });
   }
+  function usedMasks() {
+    var ids = new Set(), out = {}, re = /"id":"(m[0-9a-z]+)"/g, m;
+    S.edits.locks.forEach(function (lk) { ids.add(lk.id); });
+    S.undo.concat(S.redo).forEach(function (str) { re.lastIndex = 0; while ((m = re.exec(str))) ids.add(m[1]); });
+    ids.forEach(function (id) { if (S.masks.has(id)) out[id] = S.masks.get(id); });
+    return out;
+  }
   function projectBlob(P) {
     var out = {};
     Object.keys(P).forEach(function (k) { out[k] = P[k]; });
+    out.masks = {};
+    Object.keys(P.masks || {}).forEach(function (id) { var a = P.masks[id]; out.masks[id] = bytesToB64(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)); });
     out.image = { name: P.image.name, type: P.image.type, data: bytesToB64(P.image.bytes) };
     if (P.snapshot) out.snapshot = { engine: P.snapshot.engine, K: P.snapshot.K, colors: P.snapshot.colors, labels: bytesToB64(P.snapshot.labels) };
     return new Blob([JSON.stringify(out)], { type: 'application/json' });
@@ -1458,6 +1790,12 @@
     if (!o.image || !o.image.data) throw projectError('The project has no ink image.');
     o.image.bytes = b64ToBytes(o.image.data); delete o.image.data;
     if (o.snapshot && o.snapshot.labels) o.snapshot.labels = b64ToBytes(o.snapshot.labels);
+    var masks = {};
+    Object.keys(o.masks || {}).forEach(function (id) {
+      var b = b64ToBytes(o.masks[id]);
+      if (b.length % 8 === 0) masks[id] = new Uint32Array(b.buffer, 0, b.length / 4);
+    });
+    o.masks = masks;
     return normalizeProject(o);
   }
   function normalizeProject(P) {
@@ -1466,6 +1804,7 @@
     P.undo = Array.isArray(P.undo) ? P.undo : [];
     P.redo = Array.isArray(P.redo) ? P.redo : [];
     P.params = P.params || {};
+    P.masks = P.masks || {};
     P.name = P.name || String(P.image.name || 'page').replace(/\.[^.]+$/, '');
     return P;
   }
@@ -1648,6 +1987,7 @@
     else if (k === 'enter' && lassoOpen()) { e.preventDefault(); closeLasso(); }
     else if (k === 'enter' && S.sel.length >= 2) { e.preventDefault(); mergeSelected(); }
     else if (k === 'i') { S.viewMode = S.viewMode === 'both' ? 'flat' : 'both'; applyViewMode(); }
+    else if (k === 'k') toggleLock();
   });
   window.addEventListener('keyup', function (e) { if (e.key === ' ') { spaceDown = false; setTool(S.tool); } });
 
