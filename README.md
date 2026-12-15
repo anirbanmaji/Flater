@@ -10,11 +10,20 @@ Double-click `index.html`. It opens in Chrome, Edge or Firefox; no install or se
 
 ## Workflow
 
-1. **Open ink…** (or drag a file onto the window, or paste it). Accepts PNG, JPG, WebP and BMP. Transparent PNG ink is treated as ink on white.
+1. **Open…** (or drag a file onto the window, or paste it). Accepts PNG, JPG, WebP and BMP ink, and `.flater` projects. Transparent PNG ink is treated as ink on white.
 2. Flats are generated straight away. Defaults scale with the page size.
 3. Check the result. Click an area, or click a colour in the right panel, to highlight where that colour is used. Double-click a colour to zoom to its area.
 4. Fix what the automatic pass missed (see below).
 5. **Save flat** writes `<name>_flat.png`. **Save clean ink** writes `<name>_ink.png`: the ink as pure black and white at the current threshold. Both PNGs carry the DPI in the box at the top (read from the source file when it has one). That way *Place* in Photoshop doesn't rescale them.
+
+## Projects
+
+**Save project** (Ctrl+S) writes `<name>.flater` so you can come back later and keep editing before the final export. Open it with **Open…** or by dropping it on the window.
+
+- A project holds the original ink file unchanged, the settings, gap lines, seeds and merges, the undo history, the zoom and view, and a snapshot of the finished flat. It reopens exactly as saved, without re-flatting.
+- If a later version of Flater flats differently, an old project still opens from its snapshot. Press **Generate flats** to re-flat it with the current version.
+- In Chrome and Edge the first save asks where to put the file and later saves overwrite it. Ctrl+Shift+S (or Shift-click) saves a copy under a new name. Other browsers download a new copy each time.
+- A dot on **Save project** and in the tab title means there are unsaved changes. Until you save, the latest state is also kept in this browser's storage. If the tab closes or crashes, Flater offers to restore it the next time it opens.
 
 ## Settings
 
@@ -37,7 +46,7 @@ Double-click `index.html`. It opens in Chrome, Edge or Firefox; no install or se
 | Erase | E | Remove gap lines and seeds. |
 | Seed | S | Click inside a small area that was swallowed by a neighbour to give it its own colour. |
 
-Other keys: Space-drag or middle-drag to pan, scroll wheel to scroll up and down, Shift + scroll to scroll sideways, Ctrl + scroll (or pinch) to zoom, F to fit the page, 1 for 100%, `[` and `]` to change the brush size, I to toggle the ink, Esc to clear the selection, Ctrl+Z / Ctrl+Shift+Z to undo / redo.
+Other keys: Space-drag or middle-drag to pan, scroll wheel to scroll up and down, Shift + scroll to scroll sideways, Ctrl + scroll (or pinch) to zoom, F to fit the page, 1 for 100%, `[` and `]` to change the brush size, I to toggle the ink, Esc to clear the selection, Ctrl+Z / Ctrl+Shift+Z to undo / redo, Ctrl+S to save the project, Ctrl+O to open.
 
 Merges are remembered by position, so they survive when you change settings or add gap lines.
 

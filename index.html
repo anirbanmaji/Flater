@@ -9,8 +9,8 @@
 <body>
 <header id="topbar">
   <div class="brand">Flater</div>
-  <button id="btnOpen" class="btn primary" title="Open an ink file (Ctrl+O)">Open ink…</button>
-  <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden>
+  <button id="btnOpen" class="btn primary" title="Open an ink page or a .flater project (Ctrl+O)">Open…</button>
+  <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif,.flater" hidden>
   <div id="fileInfo" class="file-info">No file loaded</div>
   <label class="dpi" title="Resolution written into the exported PNGs, so Photoshop / Clip Studio place them at the same size as the ink">
     DPI <input id="dpi" type="number" min="1" max="4800" step="1" placeholder="—">
@@ -18,6 +18,7 @@
   <div class="spacer"></div>
   <button id="btnUndo" class="btn" title="Undo (Ctrl+Z)" disabled>Undo</button>
   <button id="btnRedo" class="btn" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
+  <button id="btnSaveProject" class="btn" disabled>Save project</button>
   <button id="btnExportInk" class="btn" disabled title="Download the cleaned, pure black & white ink as PNG">Save clean ink</button>
   <button id="btnExportFlat" class="btn primary" disabled title="Download the flat as PNG, same size as the ink">Save flat</button>
 </header>
@@ -105,9 +106,14 @@
     </div>
     <div id="empty">
       <div class="drop">
-        <h1>Drop an ink page here</h1>
-        <p>PNG, JPG, WebP or BMP. Line art on white, any size.<br>Everything runs on this computer; nothing is uploaded.</p>
-        <button id="btnOpen2" class="btn primary">Open ink…</button>
+        <h1>Drop an ink page or project here</h1>
+        <p>PNG, JPG, WebP or BMP line art on white, any size, or a saved .flater project.<br>Everything runs on this computer; nothing is uploaded.</p>
+        <button id="btnOpen2" class="btn primary">Open…</button>
+        <div id="restore" hidden>
+          <p id="restoreText"></p>
+          <button id="btnRestore" class="btn primary">Restore</button>
+          <button id="btnDiscardRestore" class="btn">Discard</button>
+        </div>
       </div>
     </div>
     <div id="busy" hidden><div class="spinner"></div><span id="busyText">Working…</span></div>

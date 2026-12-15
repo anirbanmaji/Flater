@@ -25,7 +25,12 @@
     tool: 'pick', brush: 3,
     view: { z: 1, tx: 0, ty: 0 },
     viewMode: 'both',
-    barrier: null            // Uint8Array, rasterised gap lines
+    barrier: null,           // Uint8Array, rasterised gap lines
+    src: null,               // { bytes, type, name } of the opened ink file, kept for project files
+    baseKey: null,           // inputsSig() the current S.base was made from
+    baseEngine: 0,           // engine version that made S.base
+    dirty: false,            // changes since the last project save
+    fileHandle: null         // where Ctrl+S writes the project (Chrome / Edge only)
   };
 
   /* ------------------------------------------------------------------ */
@@ -40,7 +45,8 @@
     '  } catch (e) { self.postMessage({ type: "error", id: m.id, message: String(e && e.stack || e) }); }\n' +
     '};\n';
   var workerUrl = URL.createObjectURL(new Blob([FlatEngine.toString() + WORKER_BOOT], { type: 'text/javascript' }));
-  var worker = null, jobId = 0, busy = false, jobStart = 0;
+  var worker = null, jobId = 0, busy = false, jobStart = 0, jobKey = null;
+  var afterFlatNote = '';   // shown with the next "N areas" message
 
   function startWorker() {
     worker = new Worker(workerUrl);
@@ -51,10 +57,12 @@
       busy = false;
       if (m.type === 'error') { setBusy(null); status('Error: ' + m.message.split('\n')[0]); console.error(m.message); return; }
       S.base = { labels: m.labels, K: m.K, colors: m.colors };
+      S.baseKey = jobKey; S.baseEngine = E.VERSION;
       S.selected = 0;
       applyMerges();
       setBusy(null);
-      status(m.K + ' areas in ' + ((Date.now() - jobStart) / 1000).toFixed(1) + ' s');
+      status(m.K + ' areas in ' + ((Date.now() - jobStart) / 1000).toFixed(1) + ' s' + (afterFlatNote ? '. ' + afterFlatNote : ''));
+      afterFlatNote = '';
       $('#btnExportFlat').disabled = false;
     };
     worker.onerror = function (e) { busy = false; setBusy(null); status('Worker error: ' + e.message); };
@@ -79,7 +87,7 @@
     if (busy && worker) { worker.terminate(); worker = null; }
     if (!worker) startWorker();
     rasterizeBarrier();
-    busy = true; jobStart = Date.now();
+    busy = true; jobStart = Date.now(); jobKey = inputsSig();
     jobId++;
     setBusy('Starting…');
     worker.postMessage({ id: jobId, gray: S.gray, w: S.w, h: S.h, opts: engineOpts() });
@@ -143,17 +151,36 @@
     return Math.round(unit === 3 ? xres * 2.54 : xres);
   }
 
-  function loadFile(file) {
+  // handle: optional FileSystemFileHandle (or a promise of one), so Ctrl+S can write back to a project file
+  function loadFile(file, handle) {
     if (!file) return;
+    if (!confirmDiscard()) return;
     status('Opening ' + file.name + '…');
     var reader = file.arrayBuffer ? file.arrayBuffer() : Promise.reject();
     reader.then(function (buf) {
-      var dpi = detectDpi(new Uint8Array(buf));
-      return decode(file).then(function (src) { setImage(src, file.name, dpi); });
+      var bytes = new Uint8Array(buf);
+      if (/\.flater$/i.test(file.name) || bytes[0] === 0x7B) {
+        return Promise.resolve(handle).catch(function () { return null; }).then(function (h) {
+          return openProject(parseProject(new TextDecoder().decode(bytes)), h && h.kind === 'file' ? h : null);
+        });
+      }
+      var dpi = detectDpi(bytes);
+      return decode(file).then(function (src) {
+        setImage(src, file.name, dpi, { bytes: bytes, type: file.type || sniffType(bytes), name: file.name });
+        S.fileHandle = null;
+      });
     }).catch(function (err) {
       console.error(err);
-      status('Could not open ' + file.name + '. Use PNG, JPG, WebP or BMP.');
+      status('Could not open ' + file.name + '. ' + (err && err.flater ? err.message : 'Use PNG, JPG, WebP, BMP or a .flater project.'));
     });
+  }
+  function sniffType(b) {
+    if (b[0] === 0x89 && b[1] === 0x50) return 'image/png';
+    if (b[0] === 0xFF && b[1] === 0xD8) return 'image/jpeg';
+    if (b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57) return 'image/webp';
+    if (b[0] === 0x42 && b[1] === 0x4D) return 'image/bmp';
+    if (b[0] === 0x47 && b[1] === 0x49) return 'image/gif';
+    return 'application/octet-stream';
   }
 
   function decode(file) {
@@ -172,7 +199,9 @@
     });
   }
 
-  function setImage(src, name, dpi) {
+  // proj (optional): { P: parsed project, base: decoded snapshot or null } to restore instead of starting fresh
+  function setImage(src, name, dpi, srcInfo, proj) {
+    var P = proj && proj.P;
     var w = src.width, h = src.height, N = w * h;
     var tmp = document.createElement('canvas');
     tmp.width = w; tmp.height = h;
@@ -184,11 +213,12 @@
       var a = d[p + 3] / 255, lum = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
       gray[i] = Math.round(lum * a + 255 * (1 - a));
     }
-    S.name = name.replace(/\.[^.]+$/, '');
+    S.name = P ? P.name : name.replace(/\.[^.]+$/, '');
+    S.src = srcInfo;
     S.w = w; S.h = h; S.N = N; S.gray = gray;
-    S.edits = { strokes: [], seeds: [], merges: [] };
-    S.undo = []; S.redo = [];
-    S.base = null; S.labels = null; S.regions = []; S.selected = 0;
+    S.edits = P ? P.edits : { strokes: [], seeds: [], merges: [] };
+    S.undo = P ? P.undo : []; S.redo = P ? P.redo : [];
+    S.base = null; S.labels = null; S.regions = []; S.selected = 0; S.baseKey = null;
     S.barrier = new Uint8Array(N);
 
     // defaults scaled to the page size (tuned on ~1 megapixel pages)
@@ -198,6 +228,7 @@
     S.params.minRegion = Math.round(300 * s * s / 10) * 10;
     S.params.solid = Math.max(4, Math.round(8 * s));
     S.params.thin = 0;
+    if (P) Object.keys(S.params).forEach(function (k) { if (k in P.params) S.params[k] = P.params[k]; });
     syncParamInputs();
 
     [cOrig, cFlat, cInk, cHi, cGuide].forEach(function (c) { c.width = w; c.height = h; });
@@ -211,19 +242,39 @@
     cGuide.getContext('2d').clearRect(0, 0, w, h);
 
     $('#dpi').value = dpi || '';
-    $('#fileInfo').textContent = name + ' — ' + w + ' × ' + h + ' px' + (dpi ? ', ' + dpi + ' dpi' : '');
+    $('#fileInfo').textContent = (P ? S.name + '.flater (' + name + ')' : name) + ' — ' + w + ' × ' + h + ' px' + (dpi ? ', ' + dpi + ' dpi' : '');
     $('#empty').hidden = true;
     stage.style.display = 'block';
     stage.style.width = w + 'px'; stage.style.height = h + 'px';
-    ['#btnGenerate', '#btnExportInk'].forEach(function (s) { $(s).disabled = false; });
+    ['#btnGenerate', '#btnExportInk', '#btnSaveProject'].forEach(function (s) { $(s).disabled = false; });
     $('#btnExportFlat').disabled = true;
+    if (P) {
+      S.viewMode = P.viewMode || 'both';
+      if (P.inkOpacity != null) { $('#inkOpacity').value = P.inkOpacity; $('#inkOpacityOut').textContent = P.inkOpacity + '%'; }
+      if (P.showGuides != null) $('#showGuides').checked = !!P.showGuides;
+      if (P.autoGen != null) $('#autoGen').checked = !!P.autoGen;
+    }
     updateInk();
     renderPalette();
     renderGuides();
     updateUndoButtons();
-    fit();
+    if (P && P.view && P.view.z > 0) { S.view = { z: +P.view.z, tx: +P.view.tx || 0, ty: +P.view.ty || 0 }; applyView(); }
+    else fit();
     applyViewMode();
-    regenerate();
+    S.dirty = false;
+    if (proj && proj.base) {
+      // show the saved result as it was; only re-flat when something changes
+      rasterizeBarrier();
+      S.base = proj.base.base;
+      S.baseKey = inputsSig(); S.baseEngine = proj.base.engine;
+      applyMerges();
+      $('#btnExportFlat').disabled = false;
+      status(proj.base.engine === E.VERSION ? 'Opened project ' + S.name + ' (' + S.regions.length + ' colours)'
+        : 'Opened project ' + S.name + '. It was flatted by an older version of Flater: press Generate flats to re-flat with the current one.');
+    } else {
+      regenerate();
+    }
+    updateTitle();
   }
 
   /* ------------------------------------------------------------------ */
@@ -761,6 +812,7 @@
     if (S.undo.length > 200) S.undo.shift();
     S.redo = [];
     mutate(S.edits);
+    markDirty();
     afterEditChange(needsSegment);
   }
   function afterEditChange(needsSegment) {
@@ -775,6 +827,7 @@
     var before = inputsKey(S.edits);
     S.redo.push(JSON.stringify(S.edits));
     S.edits = JSON.parse(S.undo.pop());
+    markDirty();
     afterEditChange(inputsKey(S.edits) !== before);
   }
   function redo() {
@@ -782,6 +835,7 @@
     var before = inputsKey(S.edits);
     S.undo.push(JSON.stringify(S.edits));
     S.edits = JSON.parse(S.redo.pop());
+    markDirty();
     afterEditChange(inputsKey(S.edits) !== before);
   }
   function updateUndoButtons() {
@@ -809,6 +863,7 @@
     if (S.params[k] === v) return;
     S.params[k] = v;
     syncParamInputs();
+    markDirty();
     if (k === 'threshold' && S.gray) updateInk();
     if (S.gray) scheduleRegenerate();
   }
@@ -888,9 +943,257 @@
   });
 
   /* ------------------------------------------------------------------ */
+  /* Project files                                                      */
+  /* ------------------------------------------------------------------ */
+  // A .flater file is JSON: the original ink file (base64, byte for byte), the settings, the edits,
+  // undo history and view, plus a snapshot of the finished flat so it reopens exactly as saved.
+  var PROJECT_FORMAT = 'flater-project', PROJECT_VERSION = 1;
+
+  // Everything the segmentation depends on. S.base is current when its key matches this.
+  function inputsSig() { return JSON.stringify([S.params, S.edits.strokes, S.edits.seeds]); }
+
+  function updateTitle() {
+    document.title = (S.dirty ? '• ' : '') + (S.name ? S.name + ' — ' : '') + 'Flater';
+    $('#btnSaveProject').classList.toggle('dirty', !!S.dirty);
+    $('#btnSaveProject').title = (S.dirty ? 'Unsaved changes. ' : '') + 'Save settings and edits as a .flater project to reopen later (Ctrl+S; Ctrl+Shift+S to save as a new file)';
+  }
+  function markDirty() {
+    if (!S.gray) return;
+    S.dirty = true;
+    updateTitle();
+    scheduleAutosave();
+  }
+  function confirmDiscard() {
+    if (!S.dirty) return true;
+    if (!window.confirm('Discard the unsaved changes to ' + S.name + '?')) return false;
+    S.dirty = false;
+    clearAutosave();
+    return true;
+  }
+
+  function bytesToB64(b) {
+    var parts = [];
+    for (var i = 0; i < b.length; i += 0x8000) parts.push(String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)));
+    return btoa(parts.join(''));
+  }
+  function b64ToBytes(str) {
+    var bin = atob(str), b = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+    return b;
+  }
+  function projectError(msg) { var e = new Error(msg); e.flater = true; return e; }
+
+  // Base labels as a lossless PNG, label number in the RGB channels: compact, and decoded natively.
+  function labelsToPng(labels, w, h) {
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    var ctx = c.getContext('2d'), img = ctx.createImageData(w, h), u = new Uint32Array(img.data.buffer);
+    for (var i = 0; i < labels.length; i++) u[i] = (0xFF000000 | labels[i]) >>> 0;
+    ctx.putImageData(img, 0, 0);
+    return new Promise(function (res, rej) {
+      c.toBlob(function (blob) { blob ? blob.arrayBuffer().then(function (ab) { res(new Uint8Array(ab)); }, rej) : rej(new Error('PNG encoding failed')); }, 'image/png');
+    });
+  }
+  function pngToLabels(bytes, w, h, K) {
+    return createImageBitmap(new Blob([bytes], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+      .then(function (bmp) {
+        if (bmp.width !== w || bmp.height !== h) return null;
+        var c = document.createElement('canvas'); c.width = w; c.height = h;
+        var ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(bmp, 0, 0);
+        var u = new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer), labels = new Int32Array(w * h);
+        for (var i = 0; i < labels.length; i++) {
+          var L = u[i] & 0xFFFFFF;
+          if (L < 1 || L > K) return null; // damaged snapshot: re-flat instead
+          labels[i] = L;
+        }
+        return labels;
+      });
+  }
+
+  // withSnapshot: also store the finished flat (skipped by autosave, which re-flats on restore)
+  function buildProject(withSnapshot) {
+    var P = {
+      format: PROJECT_FORMAT, version: PROJECT_VERSION, app: 'Flater',
+      savedAt: new Date().toISOString(),
+      name: S.name,
+      width: S.w, height: S.h,
+      image: { name: S.src.name, type: S.src.type, bytes: S.src.bytes },
+      dpi: currentDpi(),
+      params: JSON.parse(JSON.stringify(S.params)),
+      edits: JSON.parse(JSON.stringify(S.edits)),
+      undo: S.undo.slice(), redo: S.redo.slice(),
+      view: { z: S.view.z, tx: S.view.tx, ty: S.view.ty },
+      viewMode: S.viewMode,
+      inkOpacity: +$('#inkOpacity').value,
+      showGuides: $('#showGuides').checked,
+      autoGen: $('#autoGen').checked
+    };
+    if (!withSnapshot || !S.base || S.baseKey !== inputsSig()) return Promise.resolve(P);
+    var base = S.base;
+    return labelsToPng(base.labels, S.w, S.h).then(function (png) {
+      P.snapshot = { engine: S.baseEngine, K: base.K, colors: Array.prototype.slice.call(base.colors), labels: png };
+      return P;
+    });
+  }
+  function projectBlob(P) {
+    var out = {};
+    Object.keys(P).forEach(function (k) { out[k] = P[k]; });
+    out.image = { name: P.image.name, type: P.image.type, data: bytesToB64(P.image.bytes) };
+    if (P.snapshot) out.snapshot = { engine: P.snapshot.engine, K: P.snapshot.K, colors: P.snapshot.colors, labels: bytesToB64(P.snapshot.labels) };
+    return new Blob([JSON.stringify(out)], { type: 'application/json' });
+  }
+  function parseProject(text) {
+    var o;
+    try { o = JSON.parse(text); } catch (e) { throw projectError('It is not a Flater project file.'); }
+    if (!o || o.format !== PROJECT_FORMAT) throw projectError('It is not a Flater project file.');
+    if (o.version > PROJECT_VERSION) throw projectError('It was saved by a newer version of Flater.');
+    if (!o.image || !o.image.data) throw projectError('The project has no ink image.');
+    o.image.bytes = b64ToBytes(o.image.data); delete o.image.data;
+    if (o.snapshot && o.snapshot.labels) o.snapshot.labels = b64ToBytes(o.snapshot.labels);
+    return normalizeProject(o);
+  }
+  function normalizeProject(P) {
+    var ed = P.edits || {};
+    P.edits = { strokes: ed.strokes || [], seeds: ed.seeds || [], merges: ed.merges || [] };
+    P.undo = Array.isArray(P.undo) ? P.undo : [];
+    P.redo = Array.isArray(P.redo) ? P.redo : [];
+    P.params = P.params || {};
+    P.name = P.name || String(P.image.name || 'page').replace(/\.[^.]+$/, '');
+    return P;
+  }
+
+  function openProject(P, handle) {
+    var img = new Blob([P.image.bytes], { type: P.image.type || sniffType(P.image.bytes) });
+    return decode(img).then(function (src) {
+      var snap = P.snapshot, w = src.width, h = src.height;
+      var getBase = snap && snap.labels && snap.colors && snap.colors.length === snap.K + 1
+        ? pngToLabels(snap.labels, w, h, snap.K).catch(function () { return null; })
+        : Promise.resolve(null);
+      return getBase.then(function (labels) {
+        var base = labels ? { engine: snap.engine, base: { labels: labels, K: snap.K, colors: Uint32Array.from(snap.colors) } } : null;
+        var dpi = P.dpi != null ? P.dpi : detectDpi(P.image.bytes);
+        setImage(src, P.image.name || P.name, dpi, { bytes: P.image.bytes, type: img.type, name: P.image.name || P.name }, { P: P, base: base });
+        S.fileHandle = handle || null;
+      });
+    });
+  }
+
+  function saveProject(saveAs) {
+    if (!S.gray || !S.src) return;
+    var fileName = S.name + '.flater';
+    if (window.showSaveFilePicker) {
+      // ask for the file first: the picker needs the click that started this
+      var getHandle = (!saveAs && S.fileHandle) ? ensureWritable(S.fileHandle) : window.showSaveFilePicker({
+        suggestedName: fileName,
+        types: [{ description: 'Flater project', accept: { 'application/json': ['.flater'] } }]
+      });
+      getHandle.then(function (h) {
+        status('Saving ' + h.name + '…');
+        return buildProject(true).then(function (P) {
+          return h.createWritable().then(function (wr) { return wr.write(projectBlob(P)).then(function () { return wr.close(); }); });
+        }).then(function () { S.fileHandle = h; projectSaved(h.name); });
+      }).catch(function (err) {
+        if (err && err.name === 'AbortError') { status('Save cancelled'); return; }
+        console.error(err);
+        status('Could not save the project: ' + (err && err.message || err));
+      });
+      return;
+    }
+    status('Saving ' + fileName + '…');
+    buildProject(true).then(function (P) {
+      download(projectBlob(P), fileName);
+      projectSaved(fileName);
+    }).catch(function (err) { console.error(err); status('Could not save the project: ' + (err && err.message || err)); });
+  }
+  function ensureWritable(h) {
+    if (!h.queryPermission) return Promise.resolve(h);
+    return h.queryPermission({ mode: 'readwrite' }).then(function (p) {
+      if (p === 'granted') return h;
+      return h.requestPermission({ mode: 'readwrite' }).then(function (q) {
+        if (q !== 'granted') throw new Error('Flater was not allowed to write to ' + h.name + '. Use Save as.');
+        return h;
+      });
+    });
+  }
+  function projectSaved(name) {
+    S.dirty = false;
+    clearTimeout(autosaveTimer);
+    clearAutosave();
+    updateTitle();
+    status('Saved project ' + name + (S.baseKey === inputsSig() ? '' : ' (settings saved; flats were not generated yet)'));
+  }
+  $('#btnSaveProject').addEventListener('click', function (e) { saveProject(e.shiftKey); });
+  $('#dpi').addEventListener('input', markDirty);
+  window.addEventListener('beforeunload', function (e) {
+    if (!S.dirty) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
+
+  /* Autosave: the latest unsaved state goes to this browser's storage, offered back on the next visit. */
+  var autosaveTimer = 0;
+  function idb() {
+    return new Promise(function (res, rej) {
+      if (!window.indexedDB) { rej(new Error('no IndexedDB')); return; }
+      var rq = indexedDB.open('flater', 1);
+      rq.onupgradeneeded = function () { rq.result.createObjectStore('autosave'); };
+      rq.onsuccess = function () { res(rq.result); };
+      rq.onerror = function () { rej(rq.error); };
+    });
+  }
+  function idbDo(mode, fn) {
+    return idb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var tx = db.transaction('autosave', mode), rq = fn(tx.objectStore('autosave'));
+        tx.oncomplete = function () { db.close(); res(rq && rq.result); };
+        tx.onerror = tx.onabort = function () { db.close(); rej(tx.error); };
+      });
+    });
+  }
+  function scheduleAutosave() {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(function () {
+      if (!S.dirty || !S.src) return;
+      buildProject(false).then(function (P) {
+        return idbDo('readwrite', function (st) { return st.put(P, 'last'); });
+      }).catch(function (err) { console.warn('Autosave failed', err); });
+    }, 1500);
+  }
+  function clearAutosave() {
+    clearTimeout(autosaveTimer);
+    idbDo('readwrite', function (st) { return st.delete('last'); }).catch(function () {});
+  }
+  function offerRestore() {
+    idbDo('readonly', function (st) { return st.get('last'); }).then(function (P) {
+      if (!P || P.format !== PROJECT_FORMAT || !P.image || !P.image.bytes || S.gray) return;
+      var when = new Date(P.savedAt), box = $('#restore');
+      $('#restoreText').textContent = 'Unsaved work on ' + P.name + ' from ' + when.toLocaleString() + '.';
+      box.hidden = false;
+      $('#btnRestore').onclick = function () {
+        box.hidden = true;
+        status('Restoring ' + P.name + '…');
+        afterFlatNote = 'Restored unsaved work on ' + P.name + '. Save the project to keep it.';
+        openProject(normalizeProject(P), null).then(function () {
+          markDirty(); // still not saved to a file
+        }).catch(function (err) { console.error(err); status('Could not restore: ' + (err && err.message || err)); });
+      };
+      $('#btnDiscardRestore').onclick = function () { box.hidden = true; clearAutosave(); };
+    }).catch(function () {});
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Files, keyboard, misc                                              */
   /* ------------------------------------------------------------------ */
-  function openPicker() { $('#fileInput').click(); }
+  function openPicker() {
+    if (!window.showOpenFilePicker) { $('#fileInput').click(); return; }
+    window.showOpenFilePicker({
+      types: [{ description: 'Ink page or Flater project', accept: {
+        'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'],
+        'application/json': ['.flater'] } }]
+    }).then(function (hs) {
+      return hs[0].getFile().then(function (f) { loadFile(f, hs[0]); });
+    }).catch(function (err) { if (!err || err.name !== 'AbortError') { console.error(err); $('#fileInput').click(); } });
+  }
   $('#btnOpen').addEventListener('click', openPicker);
   $('#btnOpen2').addEventListener('click', openPicker);
   $('#fileInput').addEventListener('change', function () { if (this.files[0]) loadFile(this.files[0]); this.value = ''; });
@@ -903,7 +1206,9 @@
     dragDepth = 0; $('#dropShade').hidden = true;
     if (!hasFiles(e)) return;
     e.preventDefault();
-    loadFile(e.dataTransfer.files[0]);
+    var item = e.dataTransfer.items && e.dataTransfer.items[0];
+    var handle = item && item.getAsFileSystemHandle ? item.getAsFileSystemHandle() : null; // must be asked during the drop
+    loadFile(e.dataTransfer.files[0], handle);
   });
   function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0; }
   window.addEventListener('paste', function (e) {
@@ -912,8 +1217,9 @@
   });
 
   window.addEventListener('keydown', function (e) {
-    if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
     var k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (mod && k === 's') { e.preventDefault(); saveProject(e.shiftKey); return; }
+    if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
     if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (mod && k === 'y') { e.preventDefault(); redo(); return; }
     if (mod && k === 'o') { e.preventDefault(); openPicker(); return; }
@@ -943,6 +1249,8 @@
   setBrush(3);
   applyViewMode();
   renderPalette();
+  updateTitle();
+  offerRestore();
 
   // Dev convenience: ?sample=path/to/ink.jpg (only when served over http)
   var sample = new URLSearchParams(location.search).get('sample');

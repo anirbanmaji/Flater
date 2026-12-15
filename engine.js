@@ -491,6 +491,7 @@ function FlatEngine() {
   }
 
   return {
+    VERSION: 1,           // bump when a change alters the areas or colours for the same input
     segment: segment,
     otsu: otsu,
     enforceConnectivity: enforceConnectivity,
