@@ -32,6 +32,7 @@ body { display: grid; grid-template-rows: 46px 1fr 26px; }
 .btn.primary { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
 .btn.primary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
 .btn.wide { flex: 1; }
+#topbar .btn { white-space: nowrap; }
 input[type=number] { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; font: inherit; }
 input[type=number].num { width: 58px; text-align: right; }
 a { color: var(--accent); }
@@ -88,6 +89,10 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 .drop { text-align: center; border: 2px dashed #3a3d44; border-radius: 14px; padding: 40px 56px; background: rgba(32,34,38,.85); }
 .drop h1 { font-size: 20px; margin: 0 0 8px; }
 .drop p { color: var(--muted); line-height: 1.5; margin: 0 0 18px; }
+#restore { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+#restore[hidden] { display: none; }
+#restore p { color: var(--text); margin-bottom: 12px; }
+#btnSaveProject.dirty::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
 #busy { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(32,34,38,.95); border: 1px solid var(--line); border-radius: 20px; padding: 7px 16px 7px 12px; display: flex; gap: 10px; align-items: center; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
 #busy[hidden] { display: none; }
 .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #555; border-top-color: var(--accent); animation: spin .8s linear infinite; }
