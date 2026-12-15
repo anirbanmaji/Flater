@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flater — flats from ink</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="brand">Flater</div>
+  <button id="btnOpen" class="btn primary" title="Open an ink file (Ctrl+O)">Open ink…</button>
+  <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden>
+  <div id="fileInfo" class="file-info">No file loaded</div>
+  <label class="dpi" title="Resolution written into the exported PNGs, so Photoshop / Clip Studio place them at the same size as the ink">
+    DPI <input id="dpi" type="number" min="1" max="4800" step="1" placeholder="—">
+  </label>
+  <div class="spacer"></div>
+  <button id="btnUndo" class="btn" title="Undo (Ctrl+Z)" disabled>Undo</button>
+  <button id="btnRedo" class="btn" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
+  <button id="btnExportInk" class="btn" disabled title="Download the cleaned, pure black & white ink as PNG">Save clean ink</button>
+  <button id="btnExportFlat" class="btn primary" disabled title="Download the flat as PNG, same size as the ink">Save flat</button>
+</header>
+
+<main>
+  <aside id="left" class="panel">
+    <section>
+      <h2>Ink cleanup</h2>
+      <div class="param">
+        <div class="row"><label for="p_threshold">Ink threshold</label><input type="number" class="num" data-for="threshold"></div>
+        <input type="range" id="p_threshold" data-param="threshold" min="1" max="254" step="1">
+        <p class="hint">Darker than this becomes pure black ink; lighter becomes pure white. <a href="#" id="btnOtsu">Auto</a></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Flatting</h2>
+      <div class="param">
+        <div class="row"><label for="p_gap">Close gaps up to</label><span><input type="number" class="num" data-for="gap"> px</span></div>
+        <input type="range" id="p_gap" data-param="gap" min="0" max="40" step="1">
+        <p class="hint">Breaks in outlines narrower than this still separate areas.</p>
+      </div>
+      <div class="param">
+        <div class="row"><label for="p_minRegion">Smallest area</label><span><input type="number" class="num" data-for="minRegion"> px²</span></div>
+        <input type="range" id="p_minRegion" data-param="minRegion" min="0" max="5000" step="10">
+        <p class="hint">Smaller areas join the neighbour they share the most border with.</p>
+      </div>
+      <div class="param">
+        <div class="row"><label for="p_solid">Solid blacks thicker than</label><span><input type="number" class="num" data-for="solid"> px</span></div>
+        <input type="range" id="p_solid" data-param="solid" min="0" max="60" step="1">
+        <p class="hint">Big ink blocks get one colour of their own. 0 splits them between neighbours.</p>
+      </div>
+      <div class="param">
+        <div class="row"><label for="p_thin">Ignore lines up to</label><span><input type="number" class="num" data-for="thin"> px</span></div>
+        <input type="range" id="p_thin" data-param="thin" min="0" max="15" step="1">
+        <p class="hint">Hatching and texture thinner than this can't split areas. Use when outlines are thicker than detail lines. 0 is off.</p>
+      </div>
+      <label class="check"><input type="checkbox" id="p_openMerge" data-param="openMerge"> Join areas that only meet across open paper</label>
+      <div class="gen-row">
+        <button id="btnGenerate" class="btn primary wide" disabled>Generate flats</button>
+        <label class="check small"><input type="checkbox" id="autoGen" checked> Auto</label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Fix by hand</h2>
+      <div class="tools" role="toolbar">
+        <button class="tool" data-tool="pick" title="Pick (V): click an area to find its colour. Drag to pan."><b>V</b>Pick</button>
+        <button class="tool" data-tool="merge" title="Merge (M): drag across areas to give them one colour"><b>M</b>Merge</button>
+        <button class="tool" data-tool="barrier" title="Gap line (B): draw where an outline is broken; areas split along it"><b>B</b>Gap line</button>
+        <button class="tool" data-tool="erase" title="Erase (E): remove gap lines and seeds"><b>E</b>Erase</button>
+        <button class="tool" data-tool="seed" title="Seed (S): click inside an area that was swallowed to give it its own colour"><b>S</b>Seed</button>
+      </div>
+      <div class="param">
+        <div class="row"><label for="brush">Brush size</label><span><input type="number" class="num" id="brushNum" min="1" max="60"> px</span></div>
+        <input type="range" id="brush" min="1" max="60" step="1">
+      </div>
+      <p class="hint tool-hint" id="toolHint"></p>
+    </section>
+
+    <section>
+      <h2>View</h2>
+      <div class="seg" role="radiogroup" id="viewMode">
+        <button data-view="both" class="on">Flat + original ink</button>
+        <button data-view="flat">Flat</button>
+        <button data-view="ink">Clean ink</button>
+        <button data-view="orig">Original</button>
+      </div>
+      <div class="param">
+        <div class="row"><label for="inkOpacity">Ink opacity</label><output id="inkOpacityOut">100%</output></div>
+        <input type="range" id="inkOpacity" min="0" max="100" step="1" value="100">
+      </div>
+      <label class="check"><input type="checkbox" id="showGuides" checked> Show gap lines and seeds</label>
+    </section>
+  </aside>
+
+  <div id="viewport" tabindex="0">
+    <div id="stage">
+      <canvas id="cOrig"></canvas>
+      <canvas id="cFlat"></canvas>
+      <canvas id="cInk"></canvas>
+      <canvas id="cHi"></canvas>
+      <canvas id="cGuide"></canvas>
+      <svg id="overlay" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+    <div id="empty">
+      <div class="drop">
+        <h1>Drop an ink page here</h1>
+        <p>PNG, JPG, WebP or BMP. Line art on white, any size.<br>Everything runs on this computer; nothing is uploaded.</p>
+        <button id="btnOpen2" class="btn primary">Open ink…</button>
+      </div>
+    </div>
+    <div id="busy" hidden><div class="spinner"></div><span id="busyText">Working…</span></div>
+  </div>
+
+  <aside id="right" class="panel">
+    <div class="pal-head">
+      <h2>Colours</h2>
+      <span id="palCount" class="count">0</span>
+    </div>
+    <p class="hint" id="palStats">Click a colour to see where it is used. Double-click to zoom to it.</p>
+    <ul id="palette"></ul>
+  </aside>
+</main>
+
+<footer id="statusbar">
+  <span id="zoomOut">100%</span>
+  <span id="cursorOut"></span>
+  <span id="hoverOut"></span>
+  <div class="spacer"></div>
+  <span id="statusOut">Ready</span>
+</footer>
+
+<div id="dropShade" hidden><div>Drop to open</div></div>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
