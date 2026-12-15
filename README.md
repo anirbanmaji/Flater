@@ -37,7 +37,7 @@ Double-click `index.html`. It opens in Chrome, Edge or Firefox; no install or se
 | Erase | E | Remove gap lines and seeds. |
 | Seed | S | Click inside a small area that was swallowed by a neighbour to give it its own colour. |
 
-Other keys: Space-drag or middle-drag to pan, scroll wheel to zoom, F to fit the page, 1 for 100%, `[` and `]` to change the brush size, I to toggle the ink, Esc to clear the selection, Ctrl+Z / Ctrl+Shift+Z to undo / redo.
+Other keys: Space-drag or middle-drag to pan, scroll wheel to scroll up and down, Shift + scroll to scroll sideways, Ctrl + scroll (or pinch) to zoom, F to fit the page, 1 for 100%, `[` and `]` to change the brush size, I to toggle the ink, Esc to clear the selection, Ctrl+Z / Ctrl+Shift+Z to undo / redo.
 
 Merges are remembered by position, so they survive when you change settings or add gap lines.
 

@@ -564,7 +564,7 @@
   /* Tools & pointer                                                    */
   /* ------------------------------------------------------------------ */
   var TOOL_HINTS = {
-    pick: 'Click an area to highlight its colour in the list. Drag, middle-drag or hold Space to pan. Scroll to zoom.',
+    pick: 'Click an area to highlight its colour in the list. Drag, middle-drag or hold Space to pan. Scroll to move up and down, Shift + scroll to move sideways, Ctrl + scroll to zoom.',
     merge: 'Drag across areas that should be one colour. Every area the stroke touches is merged into the first one.',
     barrier: 'Draw over a break in an outline. Areas re-split along the line. The line is a guide only; it is not exported.',
     erase: 'Drag over gap lines or seeds to remove them.',
@@ -699,8 +699,22 @@
     if (!S.w) return;
     e.preventDefault();
     var r = vp.getBoundingClientRect();
-    var dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-    zoomAt(Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0018)), e.clientX - r.left, e.clientY - r.top);
+    var unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? vp.clientWidth : 1;
+    if (e.ctrlKey || e.metaKey) {
+      // Ctrl + wheel zooms around the cursor (trackpad pinch also arrives as Ctrl + wheel, in small steps).
+      var dy = e.deltaY * unit;
+      zoomAt(Math.exp(-dy * (Math.abs(dy) < 40 ? 0.01 : 0.002)), e.clientX - r.left, e.clientY - r.top);
+      return;
+    }
+    if (e.shiftKey) {
+      // Shift + wheel scrolls sideways. Browsers report this as deltaX or deltaY depending on the OS.
+      S.view.tx -= (e.deltaX || e.deltaY) * unit;
+    } else {
+      // Plain wheel scrolls up and down (a trackpad can also scroll sideways).
+      S.view.ty -= e.deltaY * unit;
+      S.view.tx -= e.deltaX * unit;
+    }
+    applyView();
   }, { passive: false });
 
   function r1(v) { return Math.round(v * 10) / 10; }
