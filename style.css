@@ -81,7 +81,12 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 .ants-base { fill: none; stroke: #000; stroke-linejoin: miter; }
 .ants { fill: none; stroke: #fff; stroke-linejoin: miter; }
 .seedmark { fill: #22d36b; stroke: #000; }
-.lassopath { fill: rgba(255, 212, 0, .14); stroke: #ffd400; stroke-linejoin: round; }
+/* open lasso: marching ants along the path, a dashed line to the cursor, and the start point,
+   which lights up when a click there would close the loop */
+.lasso-line { stroke-linejoin: round; stroke-linecap: round; }
+.lasso-preview { fill: none; stroke: #ffd400; }
+.lasso-start { fill: #fff; stroke: #000; }
+.lasso-start.hot { fill: rgba(255, 212, 0, .35); stroke: #ffd400; }
 .mergepath { fill: none; stroke: #ffd400; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
 .brushcur { fill: none; stroke: #fff; mix-blend-mode: difference; }
 
