@@ -71,6 +71,7 @@
         <button class="tool" data-tool="barrier" title="Gap line (B): draw where an outline is broken; areas split along it"><b>B</b>Gap line</button>
         <button class="tool" data-tool="erase" title="Erase (E): remove gap lines and seeds"><b>E</b>Erase</button>
         <button class="tool" data-tool="seed" title="Seed (S): click inside an area that was swallowed to give it its own colour"><b>S</b>Seed</button>
+        <button class="tool" data-tool="lasso" title="Lasso (L): click for straight lines, hold and drag to draw; click the start point to close it into a new area with its own colour"><b>L</b>Lasso</button>
       </div>
       <div class="param">
         <div class="row"><label for="brush">Brush size</label><span><input type="number" class="num" id="brushNum" min="1" max="60"> px</span></div>
@@ -128,7 +129,7 @@
     <div id="selBar" hidden>
       <span id="selText"></span>
       <button id="btnMergeSel" class="btn primary" title="Make the selected areas one colour: the first one picked (Enter or Ctrl+E)">Merge</button>
-      <span class="sel-keys">Shortcut <kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>E</kbd></span>
+      <span class="sel-keys"><span>Merge <kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>E</kbd></span><span>Deselect <kbd>Ctrl</kbd>+<kbd>D</kbd></span></span>
     </div>
     <ul id="palette"></ul>
   </aside>

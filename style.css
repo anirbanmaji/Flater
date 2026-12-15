@@ -52,7 +52,7 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 .check.small { margin: 0; align-items: center; color: var(--muted); white-space: nowrap; }
 .gen-row { display: flex; align-items: center; gap: 10px; }
 
-.tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 12px; }
+.tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 12px; }
 .tool { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 5px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: inherit; font-size: 11px; cursor: pointer; }
 .tool b { font-size: 13px; }
 .tool:hover { border-color: #4a4e56; }
@@ -81,6 +81,12 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 .ants-base { fill: none; stroke: #000; stroke-linejoin: miter; }
 .ants { fill: none; stroke: #fff; stroke-linejoin: miter; }
 .seedmark { fill: #22d36b; stroke: #000; }
+/* open lasso: marching ants along the path, a dashed line to the cursor, and the start point,
+   which lights up when a click there would close the loop */
+.lasso-line { stroke-linejoin: round; stroke-linecap: round; }
+.lasso-preview { fill: none; stroke: #ffd400; }
+.lasso-start { fill: #fff; stroke: #000; }
+.lasso-start.hot { fill: rgba(255, 212, 0, .35); stroke: #ffd400; }
 .mergepath { fill: none; stroke: #ffd400; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
 .brushcur { fill: none; stroke: #fff; mix-blend-mode: difference; }
 
@@ -108,7 +114,8 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 #selText { font-variant-numeric: tabular-nums; display: flex; flex-direction: column; line-height: 1.3; }
 #selText small { color: var(--muted); font-size: 11.5px; }
 #btnMergeSel { white-space: nowrap; }
-.sel-keys { flex-basis: 100%; color: var(--muted); font-size: 11.5px; }
+.sel-keys { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 3px 12px; color: var(--muted); font-size: 11.5px; }
+.sel-keys > span { white-space: nowrap; }
 .sel-keys kbd { display: inline-block; font: 11px ui-monospace, Consolas, monospace; color: var(--text); padding: 0 5px; margin: 0 2px; line-height: 17px; border: 1px solid #4a5a75; border-bottom-width: 2px; border-radius: 4px; background: #22304a; }
 #palette { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; }
 #palette li { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 4px 14px; cursor: pointer; font-variant-numeric: tabular-nums; }
