@@ -520,7 +520,8 @@ function FlatEngine() {
     otsu: otsu,
     enforceConnectivity: enforceConnectivity,
     assignColors: assignColors,
-    candidate: candidate
+    candidate: candidate,
+    colorDist: colorDist
   };
 }
 

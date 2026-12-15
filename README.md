@@ -45,8 +45,9 @@ Double-click `index.html`. It opens in Chrome, Edge or Firefox; no install or se
 | Gap line | B | Draw over a break in an outline. Areas re-split along the line. Gap lines are guides only and are never exported. |
 | Erase | E | Remove gap lines and seeds. |
 | Seed | S | Click inside a small area that was swallowed by a neighbour to give it its own colour. |
+| Lasso | L | Drag around any shape to make it a new area with a colour no other area uses, like a lasso selection in Photoshop. Trace along the middle of the ink so the edge hides under the lines. Esc cancels while drawing. If the lasso cuts an area in two, the smaller piece gets its own colour (or joins a neighbour when it is below **Smallest area**). Lassos are kept when you re-flat. |
 
-Other keys: Space-drag or middle-drag to pan, scroll wheel to scroll up and down, Shift + scroll to scroll sideways, Ctrl + scroll (or pinch) to zoom, F to fit the page, 1 for 100%, `[` and `]` to change the brush size, I to toggle the ink, Esc to clear the selection, Ctrl+Z / Ctrl+Shift+Z to undo / redo, Enter or Ctrl+E to merge the selected areas, Ctrl+S to save the project, Ctrl+O to open.
+Other keys: Space-drag or middle-drag to pan, scroll wheel to scroll up and down, Shift + scroll to scroll sideways, Ctrl + scroll (or pinch) to zoom, F to fit the page, 1 for 100%, `[` and `]` to change the brush size, I to toggle the ink, Esc or Ctrl+D to clear the selection (Ctrl+D also drops a lasso you are drawing), Ctrl+Z / Ctrl+Shift+Z to undo / redo, Enter or Ctrl+E to merge the selected areas, Ctrl+S to save the project, Ctrl+O to open.
 
 Merges are remembered by position, so they survive when you change settings or add gap lines.
 
