@@ -40,13 +40,13 @@ Double-click `index.html`. It opens in Chrome, Edge or Firefox; no install or se
 
 | Tool | Key | Use |
 |---|---|---|
-| Pick | V | Click to find an area's colour; drag to pan. |
+| Pick | V | Click to find an area's colour; drag to pan. Shift-click more areas (on the page or in the colour list), then press **Merge**, Enter or Ctrl+E to make them one colour. The first area picked keeps its colour. |
 | Merge | M | Drag across areas that should be one colour. |
 | Gap line | B | Draw over a break in an outline. Areas re-split along the line. Gap lines are guides only and are never exported. |
 | Erase | E | Remove gap lines and seeds. |
 | Seed | S | Click inside a small area that was swallowed by a neighbour to give it its own colour. |
 
-Other keys: Space-drag or middle-drag to pan, scroll wheel to scroll up and down, Shift + scroll to scroll sideways, Ctrl + scroll (or pinch) to zoom, F to fit the page, 1 for 100%, `[` and `]` to change the brush size, I to toggle the ink, Esc to clear the selection, Ctrl+Z / Ctrl+Shift+Z to undo / redo, Ctrl+S to save the project, Ctrl+O to open.
+Other keys: Space-drag or middle-drag to pan, scroll wheel to scroll up and down, Shift + scroll to scroll sideways, Ctrl + scroll (or pinch) to zoom, F to fit the page, 1 for 100%, `[` and `]` to change the brush size, I to toggle the ink, Esc to clear the selection, Ctrl+Z / Ctrl+Shift+Z to undo / redo, Enter or Ctrl+E to merge the selected areas, Ctrl+S to save the project, Ctrl+O to open.
 
 Merges are remembered by position, so they survive when you change settings or add gap lines.
 

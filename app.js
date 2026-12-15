@@ -21,7 +21,7 @@
     labels: null,            // after the user's merges
     regions: [],             // [{ label, area, color, bbox }]
     regionByLabel: null,     // Int32Array label -> index in regions, -1 if gone
-    selected: 0,
+    sel: [],                 // selected area labels; the first keeps its colour when merged
     tool: 'pick', brush: 3,
     view: { z: 1, tx: 0, ty: 0 },
     viewMode: 'both',
@@ -58,7 +58,7 @@
       if (m.type === 'error') { setBusy(null); status('Error: ' + m.message.split('\n')[0]); console.error(m.message); return; }
       S.base = { labels: m.labels, K: m.K, colors: m.colors };
       S.baseKey = jobKey; S.baseEngine = E.VERSION;
-      S.selected = 0;
+      S.sel = [];
       applyMerges();
       setBusy(null);
       status(m.K + ' areas in ' + ((Date.now() - jobStart) / 1000).toFixed(1) + ' s' + (afterFlatNote ? '. ' + afterFlatNote : ''));
@@ -218,7 +218,7 @@
     S.w = w; S.h = h; S.N = N; S.gray = gray;
     S.edits = P ? P.edits : { strokes: [], seeds: [], merges: [] };
     S.undo = P ? P.undo : []; S.redo = P ? P.redo : [];
-    S.base = null; S.labels = null; S.regions = []; S.selected = 0; S.baseKey = null;
+    S.base = null; S.labels = null; S.regions = []; S.sel = []; S.baseKey = null;
     S.barrier = new Uint8Array(N);
 
     // defaults scaled to the page size (tuned on ~1 megapixel pages)
@@ -344,7 +344,7 @@
     S.regions = regs;
     S.regionByLabel = new Int32Array(K + 1).fill(-1);
     regs.forEach(function (r, idx) { S.regionByLabel[r.label] = idx; });
-    if (S.selected && S.regionByLabel[S.selected] < 0) S.selected = 0;
+    S.sel = S.sel.filter(function (L) { return L <= K && S.regionByLabel[L] >= 0; });
   }
 
   function labelAt(x, y) {
@@ -373,15 +373,23 @@
   function renderHighlight() {
     var ctx = cHi.getContext('2d');
     clearSvg('bbox');
-    if (!S.selected || !S.labels) { ctx.clearRect(0, 0, S.w, S.h); cHi.style.display = 'none'; return; }
-    var img = ctx.createImageData(S.w, S.h), u = new Uint32Array(img.data.buffer), lab = S.labels, L = S.selected;
+    if (!S.sel.length || !S.labels) { ctx.clearRect(0, 0, S.w, S.h); cHi.style.display = 'none'; return; }
+    var img = ctx.createImageData(S.w, S.h), u = new Uint32Array(img.data.buffer), lab = S.labels;
+    var on = new Uint8Array(S.base.K + 1);
+    S.sel.forEach(function (L) { on[L] = 1; });
     var DIM = 0xD8282828; // dark grey veil over every other area
-    for (var i = 0; i < S.N; i++) u[i] = lab[i] === L ? 0 : DIM;
+    for (var i = 0; i < S.N; i++) u[i] = on[lab[i]] ? 0 : DIM;
     ctx.putImageData(img, 0, 0);
     cHi.style.display = '';
-    var r = S.regions[S.regionByLabel[L]];
-    if (r) {
-      var d = outlinePath(L, r.bbox);
+    // one outline around the whole selection: touching areas share it, separate ones get their own
+    var bb = [S.w, S.h, -1, -1];
+    S.sel.forEach(function (L) {
+      var r = S.regions[S.regionByLabel[L]]; if (!r) return;
+      bb[0] = Math.min(bb[0], r.bbox[0]); bb[1] = Math.min(bb[1], r.bbox[1]);
+      bb[2] = Math.max(bb[2], r.bbox[2]); bb[3] = Math.max(bb[3], r.bbox[3]);
+    });
+    var d = bb[2] >= 0 ? outlinePath(on, bb) : '';
+    if (d) {
       ['ants-base', 'ants'].forEach(function (cls) {
         var path = document.createElementNS(SVGNS, 'path');
         path.setAttribute('class', cls + ' svg-bbox');
@@ -393,8 +401,9 @@
     }
   }
 
-  // Outline of one area along pixel edges (outer edge and any holes), as an SVG path.
-  function outlinePath(L, b) {
+  // Outline along pixel edges of the areas marked in `on` (indexed by label), as an SVG path:
+  // outer edges and holes of every separate piece, but no lines between selected areas that touch.
+  function outlinePath(on, b) {
     var w = S.w, h = S.h, lab = S.labels, W1 = w + 1, out = new Map();
     var add = function (a, c) {
       var e = out.get(a);
@@ -404,11 +413,11 @@
     };
     for (var y = b[1]; y <= b[3]; y++) {
       for (var x = b[0], i = y * w + x; x <= b[2]; x++, i++) {
-        if (lab[i] !== L) continue;
-        if (y === 0 || lab[i - w] !== L) add(y * W1 + x, y * W1 + x + 1);
-        if (x === w - 1 || lab[i + 1] !== L) add(y * W1 + x + 1, (y + 1) * W1 + x + 1);
-        if (y === h - 1 || lab[i + w] !== L) add((y + 1) * W1 + x + 1, (y + 1) * W1 + x);
-        if (x === 0 || lab[i - 1] !== L) add((y + 1) * W1 + x, y * W1 + x);
+        if (!on[lab[i]]) continue;
+        if (y === 0 || !on[lab[i - w]]) add(y * W1 + x, y * W1 + x + 1);
+        if (x === w - 1 || !on[lab[i + 1]]) add(y * W1 + x + 1, (y + 1) * W1 + x + 1);
+        if (y === h - 1 || !on[lab[i + w]]) add((y + 1) * W1 + x + 1, (y + 1) * W1 + x);
+        if (x === 0 || !on[lab[i - 1]]) add((y + 1) * W1 + x, y * W1 + x);
       }
     }
     var take = function (v) {
@@ -517,36 +526,78 @@
     var ul = $('#palette');
     var regs = S.regions;
     $('#palCount').textContent = regs.length ? regs.length + ' colours' : '0';
-    if (!regs.length) { ul.innerHTML = ''; $('#palStats').textContent = S.gray ? 'Generating…' : 'Open an ink page to start.'; return; }
+    if (!regs.length) { ul.innerHTML = ''; $('#selBar').hidden = true; $('#palStats').textContent = S.gray ? 'Generating…' : 'Open an ink page to start.'; return; }
     var smallest = regs[regs.length - 1].area;
-    $('#palStats').textContent = 'Every colour is used by exactly one area. Smallest area: ' + fmt(smallest) + ' px². Click to highlight, double-click to zoom.';
+    $('#palStats').textContent = 'Every colour is used by exactly one area. Smallest area: ' + fmt(smallest) + ' px². Click to highlight, Shift-click to select several, double-click to zoom.';
     var html = new Array(regs.length);
     for (var i = 0; i < regs.length; i++) {
       var r = regs[i], hx = hex(r.color);
-      html[i] = '<li data-l="' + r.label + '"' + (r.label === S.selected ? ' class="sel"' : '') + '><span class="sw" style="background:' + hx + '"></span><span class="hex">' + hx + '</span><span class="px">' + fmt(r.area) + ' px²</span></li>';
+      html[i] = '<li data-l="' + r.label + '"' + (S.sel.indexOf(r.label) >= 0 ? ' class="sel"' : '') + '><span class="sw" style="background:' + hx + '"></span><span class="hex">' + hx + '</span><span class="px">' + fmt(r.area) + ' px²</span></li>';
     }
     ul.innerHTML = html.join('');
+    updateSelectionUi();
   }
   function fmt(n) { return Math.round(n).toLocaleString(); }
 
-  function select(L, scrollList) {
-    S.selected = L === S.selected ? 0 : L;
-    $$('#palette li.sel').forEach(function (li) { li.classList.remove('sel'); });
-    if (S.selected) {
-      var li = $('#palette li[data-l="' + S.selected + '"]');
-      if (li) { li.classList.add('sel'); if (scrollList) li.scrollIntoView({ block: 'nearest' }); }
+  // L = 0 clears. add (Shift-click) toggles L in a multi-selection; otherwise L becomes the only selection
+  // (clicking the only selected area again deselects it).
+  function select(L, scrollList, add) {
+    var i = S.sel.indexOf(L);
+    if (!L) S.sel = [];
+    else if (add) { if (i >= 0) S.sel.splice(i, 1); else S.sel.push(L); }
+    else S.sel = (i >= 0 && S.sel.length === 1) ? [] : [L];
+    updateSelectionUi();
+    if (L && S.sel.indexOf(L) >= 0 && scrollList) {
+      var li = $('#palette li[data-l="' + L + '"]');
+      if (li) li.scrollIntoView({ block: 'nearest' });
     }
     renderHighlight();
   }
+  function updateSelectionUi() {
+    $$('#palette li.sel').forEach(function (li) { li.classList.remove('sel'); });
+    S.sel.forEach(function (L) { var li = $('#palette li[data-l="' + L + '"]'); if (li) li.classList.add('sel'); });
+    var n = S.sel.length;
+    $('#selBar').hidden = n < 2;
+    if (n >= 2) {
+      var area = 0;
+      S.sel.forEach(function (L) { var r = S.regions[S.regionByLabel[L]]; if (r) area += r.area; });
+      $('#selText').innerHTML = '<b>' + n + ' selected</b><small>' + fmt(area) + ' px²</small>';
+    }
+  }
+
+  // A pixel deep inside area L: the middle of its longest horizontal run. Merges are stored as points,
+  // so a central point keeps finding the same area after the page is re-flatted.
+  function innerPoint(L) {
+    var r = S.regions[S.regionByLabel[L]], b = r.bbox, lab = S.labels, w = S.w, best = -1, pt = null;
+    for (var y = b[1]; y <= b[3]; y++) {
+      var run = 0;
+      for (var x = b[0], i = y * w + x; x <= b[2] + 1; x++, i++) {
+        if (x <= b[2] && lab[i] === L) { run++; continue; }
+        if (run > best) { best = run; pt = [x - 1 - (run >> 1), y]; }
+        run = 0;
+      }
+    }
+    return pt;
+  }
+  function mergeSelected() {
+    if (S.sel.length < 2 || !S.labels) return;
+    var pts = S.sel.map(innerPoint).filter(Boolean), keep = S.sel[0], n = S.sel.length;
+    commit(function (ed) { ed.merges.push(pts); }, false);
+    S.sel = S.regionByLabel[keep] >= 0 ? [keep] : [];
+    updateSelectionUi();
+    renderHighlight();
+    status('Merged ' + n + ' areas into ' + hex(S.base.colors[keep]));
+  }
+  $('#btnMergeSel').addEventListener('click', mergeSelected);
 
   $('#palette').addEventListener('click', function (e) {
     var li = e.target.closest('li'); if (!li) return;
-    select(+li.dataset.l, false);
+    select(+li.dataset.l, false, e.shiftKey);
   });
   $('#palette').addEventListener('dblclick', function (e) {
     var li = e.target.closest('li'); if (!li) return;
     var L = +li.dataset.l;
-    if (S.selected !== L) select(L, false);
+    if (S.sel.indexOf(L) < 0) select(L, false);
     zoomToRegion(L);
   });
 
@@ -615,7 +666,7 @@
   /* Tools & pointer                                                    */
   /* ------------------------------------------------------------------ */
   var TOOL_HINTS = {
-    pick: 'Click an area to highlight its colour in the list. Drag, middle-drag or hold Space to pan. Scroll to move up and down, Shift + scroll to move sideways, Ctrl + scroll to zoom.',
+    pick: 'Click an area to highlight its colour in the list. Shift-click more areas, then press Enter or Ctrl+E (or Merge) to make them one colour. Drag, middle-drag or hold Space to pan. Scroll to move up and down, Shift + scroll to move sideways, Ctrl + scroll to zoom.',
     merge: 'Drag across areas that should be one colour. Every area the stroke touches is merged into the first one.',
     barrier: 'Draw over a break in an outline. Areas re-split along the line. The line is a guide only; it is not exported.',
     erase: 'Drag over gap lines or seeds to remove them.',
@@ -668,7 +719,7 @@
     if (e.button !== 0) return;
     var t = S.tool;
     if (t === 'pick') {
-      drag = { mode: 'pick', sx: e.clientX, sy: e.clientY, tx: S.view.tx, ty: S.view.ty, moved: false, pt: p };
+      drag = { mode: 'pick', sx: e.clientX, sy: e.clientY, tx: S.view.tx, ty: S.view.ty, moved: false, pt: p, shift: e.shiftKey };
     } else if (t === 'merge') {
       if (!S.labels) return;
       drag = { mode: 'merge', pts: [], seen: new Set(), last: p, path: [p] };
@@ -717,7 +768,7 @@
     var d = drag; drag = null;
     if (d.mode === 'pick' && !d.moved) {
       var L = labelAt(d.pt[0], d.pt[1]);
-      if (L) select(L, true); else select(0);
+      if (L) select(L, true, d.shift); else if (!d.shift) select(0);
     } else if (d.mode === 'merge') {
       d.line.remove();
       if (d.pts.length >= 2) {
@@ -1223,6 +1274,7 @@
     if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (mod && k === 'y') { e.preventDefault(); redo(); return; }
     if (mod && k === 'o') { e.preventDefault(); openPicker(); return; }
+    if (mod && k === 'e') { e.preventDefault(); mergeSelected(); return; }
     if (mod) return;
     if (k === ' ') { spaceDown = true; vp.style.cursor = 'grab'; e.preventDefault(); return; }
     var tools = { v: 'pick', m: 'merge', b: 'barrier', e: 'erase', s: 'seed' };
@@ -1232,6 +1284,7 @@
     else if (k === 'f') fit();
     else if (k === '1') { var r = vp.getBoundingClientRect(); zoomAt(1 / S.view.z, r.width / 2, r.height / 2); }
     else if (k === 'escape') select(0);
+    else if (k === 'enter' && S.sel.length >= 2) { e.preventDefault(); mergeSelected(); }
     else if (k === 'i') { S.viewMode = S.viewMode === 'both' ? 'flat' : 'both'; applyViewMode(); }
   });
   window.addEventListener('keyup', function (e) { if (e.key === ' ') { spaceDown = false; setTool(S.tool); } });

@@ -442,8 +442,16 @@ function FlatEngine() {
     head = tail = next = null;
     mark('flood');
 
-    // 6. grow into ink and leftover pockets, alternating 4/8 neighbourhoods
+    // 6. fill under the ink.
+    // Areas grow ring by ring into the ink (alternating 4/8 neighbourhoods) and meet halfway, under the line.
+    // Pockets of paper the flood never reached (a thin strip between two close lines, a speck too small to
+    // seed) are filled the same way, but must not be split halfway, or the border would sit on white paper.
+    // Each pocket goes whole to the area that got most of it, so its border moves onto the edge of a line.
     prog('Filling under the ink', 0.6);
+    var pk = new Int32Array(N), pmask = new Uint8Array(N);
+    for (i = 0; i < N; i++) pmask[i] = !labels[i] && !seg[i] ? 1 : 0;
+    var nPockets = components(pmask, w, h, pk, 1, stack).length;
+    pmask = null;
     var fa = stack, fb = new Int32Array(N), fn = 0, nn, ring = 0;
     for (i = 0; i < N; i++) {
       if (!labels[i]) continue;
@@ -471,6 +479,22 @@ function FlatEngine() {
       var tmp = fa; fa = fb; fb = tmp; fn = nn; ring++;
     }
     fb = null;
+    if (nPockets) {
+      // count each pocket's pixels per area, then hand the whole pocket to the biggest share
+      var share = new Array(nPockets + 1), owner = new Int32Array(nPockets + 1);
+      for (i = 0; i < N; i++) {
+        var pid = pk[i]; if (!pid) continue;
+        var sm = share[pid] || (share[pid] = new Map());
+        sm.set(labels[i], (sm.get(labels[i]) || 0) + 1);
+      }
+      for (var pi = 1; pi <= nPockets; pi++) {
+        var bestN2 = 0;
+        share[pi].forEach(function (v, lb2) { if (v > bestN2) { bestN2 = v; owner[pi] = lb2; } });
+      }
+      share = null;
+      for (i = 0; i < N; i++) if (pk[i]) labels[i] = owner[pk[i]];
+    }
+    pk = null;
     mark('fill');
 
     // 7. clean-up
@@ -491,7 +515,7 @@ function FlatEngine() {
   }
 
   return {
-    VERSION: 1,           // bump when a change alters the areas or colours for the same input
+    VERSION: 2,           // bump when a change alters the areas or colours for the same input
     segment: segment,
     otsu: otsu,
     enforceConnectivity: enforceConnectivity,
