@@ -103,6 +103,13 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 .pal-head h2 { margin: 0; }
 .count { color: var(--muted); font-variant-numeric: tabular-nums; }
 #right > .hint { padding: 6px 14px 8px; border-bottom: 1px solid var(--line); margin: 0; }
+#selBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; padding: 8px 14px; background: #2b3a52; border-bottom: 1px solid var(--line); }
+#selBar[hidden] { display: none; }
+#selText { font-variant-numeric: tabular-nums; display: flex; flex-direction: column; line-height: 1.3; }
+#selText small { color: var(--muted); font-size: 11.5px; }
+#btnMergeSel { white-space: nowrap; }
+.sel-keys { flex-basis: 100%; color: var(--muted); font-size: 11.5px; }
+.sel-keys kbd { display: inline-block; font: 11px ui-monospace, Consolas, monospace; color: var(--text); padding: 0 5px; margin: 0 2px; line-height: 17px; border: 1px solid #4a5a75; border-bottom-width: 2px; border-radius: 4px; background: #22304a; }
 #palette { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; }
 #palette li { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 4px 14px; cursor: pointer; font-variant-numeric: tabular-nums; }
 #palette li:hover { background: var(--panel-2); }
