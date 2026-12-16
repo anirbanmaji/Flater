@@ -85,7 +85,8 @@ The rules for a waiting lasso:
 - Right-drag outside the lasso still pans.
 - Every fill is locked and is one undo step: Ctrl+Z takes back the last fill and the lasso waits again.
 - With nothing filled, Ctrl+Z opens the loop again so you can carry on drawing.
-- If a fill cuts an area in two, the smaller piece gets its own colour (or joins a neighbour when it is below **Smallest area**).
+- If a fill cuts a generated area in two, the smaller piece gets its own colour (or joins a neighbour when it is below **Smallest area**).
+- If a fill cuts a locked area, only the filled part changes: the rest keeps its colour and name and stays one locked area, even in several pieces.
 
 ## Locking
 
@@ -95,7 +96,7 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
 - **Locked automatically:** merges (Merge button, Enter, Ctrl+E or the Merge tool) and lasso fills.
   - After a merge, Ctrl+Z first moves the area back to the generated colours, still merged; a second Ctrl+Z undoes the merge.
   - Ctrl+Z after a lasso fill takes the fill back.
-- **Changing a locked area:** merge it with other areas to grow it, or use the lasso to cut a new area out of it or grow it.
+- **Changing a locked area:** merge it with other areas to grow it, or use the lasso to cut a new area out of it or grow it. Only what you change changes: nothing in a locked area is worked out again by itself.
 - **Re-flatting:** a gap line, seed or eraser stroke inside a locked area re-flats just that area with the next flat and locks the pieces again. The piece covering most of it keeps its colour. An area made or grown with the lasso, or merged with one, is not changed by a gap line.
 - **Unlock:** select it and press **Unlock** (or K). It goes back to the generated colours without the merges and lassos that made it, so it is worked out from scratch.
 - **Saved with the project:** locks reopen exactly as they were.
@@ -106,7 +107,7 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
 - **Optional:** there is no default name, and a locked area can stay nameless.
 - **Where it shows:** in the selection bar, in the colour list, and in the status bar when you point at the area.
 - **Merges:** a merge keeps a locked area's name whatever order the areas were picked in. If several have names, the first one picked wins.
-- **Lasso fills and gap lines:** these keep the name on the part that keeps the colour. Newly cut-off parts have no name.
+- **Lasso fills and gap lines:** a lasso fill leaves the rest of the area with its name. A gap line keeps the name on the piece that keeps the colour, and the new pieces have none.
 - **Undo:** naming is an undo step.
 
 ## Undo and redo

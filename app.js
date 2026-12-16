@@ -557,34 +557,6 @@
     out.forEach(function (a, k) { out.set(k, Uint32Array.from(a)); });
     return out;
   }
-  function maskOfPixels(px) {
-    var s = Int32Array.from(px).sort(), runs = [];
-    for (var i = 0; i < s.length; i++) {
-      var n = runs.length;
-      if (n && runs[n - 2] + runs[n - 1] === s[i]) runs[n - 1]++;
-      else if (!n || runs[n - 2] + runs[n - 1] < s[i]) runs.push(s[i], 1);
-    }
-    return Uint32Array.from(runs);
-  }
-  // 4-connected pieces of a mask, leaving out the `drop` pixels; biggest first, as pixel lists.
-  function maskPieces(rle, drop) {
-    var w = S.w, N = S.N, on = new Uint8Array(N), pieces = [];
-    eachRun(rle, function (p) { if (!drop || !drop[p]) on[p] = 1; });
-    eachRun(rle, function (s0) {
-      if (on[s0] !== 1) return;
-      var px = [s0]; on[s0] = 2;
-      for (var t = 0; t < px.length; t++) {
-        var q = px[t], x = q % w;
-        if (x > 0 && on[q - 1] === 1) { on[q - 1] = 2; px.push(q - 1); }
-        if (x < w - 1 && on[q + 1] === 1) { on[q + 1] = 2; px.push(q + 1); }
-        if (q >= w && on[q - w] === 1) { on[q - w] = 2; px.push(q - w); }
-        if (q + w < N && on[q + w] === 1) { on[q + w] = 2; px.push(q + w); }
-      }
-      pieces.push(px);
-    });
-    pieces.sort(function (a, b) { return b.length - a.length; });
-    return pieces;
-  }
   function isLockLabel(L) { return L > S.lockLo && L <= S.lockHi; }
   function lockIdOf(L) { return isLockLabel(L) ? S.lockIds[L - S.lockLo - 1] : null; }
   function labelOfLock(id) { var k = S.lockIds.indexOf(id); return k >= 0 ? S.lockLo + 1 + k : 0; }
@@ -691,30 +663,38 @@
     status('Merged ' + n + ' areas into ' + hex(c) + ' and locked it');
   }
 
-  // Cut the `mark` pixels out of the locked areas under them (all but keepId). A locked area can be
-  // several islands (a merge of areas that do not touch): every island stays in it, and only the pieces
-  // the cut leaves apart from their island get their own colour; slivers below Smallest area are added
-  // to `mark`. Returns { gone: lock ids to drop, repl: lock entries to add, pal: colours now in use }.
+  // Cut the `mark` pixels out of the locked areas under them (all but keepId). Nothing is worked out
+  // again in a locked area: whatever is left of it stays one locked area with its colour and name, even
+  // when the cut leaves it in several pieces. Returns { swap: lock id -> what replaces it (null when
+  // nothing is left) }; put it into a list of locks with swapLocks.
   function carveLocks(mark, keepId) {
-    var N = S.N, hit = new Set(), p;
+    var N = S.N, hit = new Set(), swap = new Map(), p;
     for (p = 0; p < N; p++) if (mark[p]) { var id0 = lockAt(p); if (id0 && id0 !== keepId) hit.add(id0); }
-    var minR = S.params.minRegion, pal = allColors(), repl = [], isl = new Int32Array(N);
     hit.forEach(function (id) {
-      var mask = S.masks.get(id), old = lockEntry(id) || {}, col = old.c >>> 0;
-      var entry = function (px, cc, nm) { var e = { id: addMask(maskOfPixels(px)), c: cc }; if (old.fx) e.fx = 1; if (nm) e.n = nm; return e; };
-      maskPieces(mask, null).forEach(function (px, k) { px.forEach(function (q) { isl[q] = k + 1; }); });
-      var rest = maskPieces(mask, mark), main = new Map(), keep = [];
-      rest.forEach(function (px) { if (!main.has(isl[px[0]])) main.set(isl[px[0]], px); }); // biggest first
-      rest.forEach(function (px) {
-        if (main.get(isl[px[0]]) === px) { for (var i = 0; i < px.length; i++) keep.push(px[i]); return; }
-        if (px.length < minR) { px.forEach(function (q) { mark[q] = 1; }); return; }
-        var cc = freshColor(pal, []);
-        pal = Uint32Array.from(Array.prototype.slice.call(pal).concat([cc]));
-        repl.push(entry(px, cc));
+      var old = lockEntry(id) || {}, runs = [];
+      eachRun(S.masks.get(id), function (q) {
+        if (mark[q]) return;
+        var n = runs.length;
+        if (n && runs[n - 2] + runs[n - 1] === q) runs[n - 1]++; else runs.push(q, 1);
       });
-      if (keep.length) repl.unshift(entry(keep, col, old.n));
+      if (!runs.length) { swap.set(id, null); return; }
+      var e = { id: addMask(Uint32Array.from(runs)), c: old.c >>> 0 };
+      if (old.fx) e.fx = 1;
+      if (old.n) e.n = old.n;
+      swap.set(id, e);
     });
-    return { gone: Array.from(hit), repl: repl, pal: pal };
+    return { swap: swap };
+  }
+  // The locks with the carved ones replaced in place (so the Locked list keeps its order); drop: an id to leave out.
+  function swapLocks(locks, cv, drop) {
+    var out = [];
+    locks.forEach(function (lk) {
+      if (lk.id === drop) return;
+      if (!cv.swap.has(lk.id)) { out.push(lk); return; }
+      var r = cv.swap.get(lk.id);
+      if (r) out.push(r);
+    });
+    return out;
   }
 
   // Locked areas under a gap line or eraser stroke (or at a seed) are re-flatted when the new flat comes.
@@ -1707,10 +1687,10 @@
   function fillLassoAll() {
     var inP = Uint8Array.from(lasso.inP), lab = S.labels, seen = new Set(), near = [];
     for (var p = 0; p < S.N; p++) if (inP[p] && !seen.has(lab[p])) { seen.add(lab[p]); near.push(S.colors[lab[p]]); }
-    var cv = carveLocks(inP), c = freshColor(cv.pal, near);
+    var cv = carveLocks(inP), c = freshColor(allColors(), near);
     var id = addMask(masksBy(function (q) { return inP[q]; }).get(1)), shape = lasso.shape;
     commit(function (ed) {
-      ed.locks = ed.locks.filter(function (lk) { return cv.gone.indexOf(lk.id) < 0; }).concat(cv.repl);
+      ed.locks = swapLocks(ed.locks, cv);
       ed.locks.push({ id: id, c: c, fx: 1, lz: shape, whole: 1 });
     }, false);
     lassoClosedAt = Date.now();
@@ -1724,10 +1704,10 @@
     var pc = lassoPieceAt(p); if (!pc) return;
     var st = lasso.stamp, mark = new Uint8Array(S.N);
     for (var q = 0; q < S.N; q++) if (st[q] === pc.id) mark[q] = 1;
-    var cv = carveLocks(mark), c = freshColor(cv.pal, [S.colors[pc.L]]);
+    var cv = carveLocks(mark), c = freshColor(allColors(), [S.colors[pc.L]]);
     var id = addMask(masksBy(function (i) { return mark[i]; }).get(1)), shape = lasso.shape;
     commit(function (ed) {
-      ed.locks = ed.locks.filter(function (lk) { return cv.gone.indexOf(lk.id) < 0; }).concat(cv.repl);
+      ed.locks = swapLocks(ed.locks, cv);
       ed.locks.push({ id: id, c: c, fx: 1, lz: shape });
     }, false);
     lasso.hp = null; drawLasso(); updateUndoButtons();
@@ -1742,7 +1722,7 @@
     var idA = lockIdOf(A), cv = carveLocks(mark, idA), c = S.colors[A] >>> 0, nmA = nameOfLabel(A);
     var id = addMask(masksBy(function (i) { return mark[i] || lab[i] === A ? 1 : 0; }).get(1)), shape = lasso.shape;
     commit(function (ed) {
-      ed.locks = ed.locks.filter(function (lk) { return cv.gone.indexOf(lk.id) < 0 && lk.id !== idA; }).concat(cv.repl);
+      ed.locks = swapLocks(ed.locks, cv, idA);
       var e = { id: id, c: c, fx: 1, lz: shape };
       if (nmA) e.n = nmA;
       ed.locks.push(e);
