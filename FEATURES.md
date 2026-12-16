@@ -1,0 +1,153 @@
+# Flater features
+
+Everything Flater can do, grouped by task. The words used here are defined in [GLOSSARY.md](GLOSSARY.md).
+
+## The flat
+
+- Each enclosed area of the ink gets its own solid colour, and each colour is used by one area only.
+- The flat is the same pixel size as the ink, with no anti-aliasing and no unfilled pixel.
+- Area borders run down the middle of the ink lines, so they don't show once the ink is on top.
+- It works as a magic-wand selection layer in Photoshop or Clip Studio Paint.
+- Everything runs in the browser on your computer. Nothing is uploaded.
+
+## Opening a page
+
+- **Open…** (Ctrl+O), drag a file onto the window, or paste an image.
+- Opens PNG, JPG, WebP and BMP ink, and `.flater` projects.
+- Transparent PNG ink is treated as ink on white.
+- The flat is made straight away. The default settings scale with the page size.
+
+## Making the flat
+
+The flat is remade whenever a setting changes while **Auto** is ticked, or when you press **Generate flats**.
+
+| Setting | What it does |
+|---|---|
+| Ink threshold | Pixels darker than this become ink (pure black); everything else becomes paper (pure white). **Auto** picks a threshold from the image. |
+| Close gaps up to | Breaks in an outline up to this width still separate two areas. Raise it if colours leak through broken lines. Lower it if small areas get swallowed. |
+| Smallest area | Areas smaller than this (px²) join the neighbour they share the longest border with. This removes specks from texture, hatching and debris. |
+| Solid blacks thicker than | Large solid ink blocks become one area of their own instead of being split between neighbours. 0 turns this off. |
+| Ignore lines up to | Lines this thin (hatching, texture) can't split areas. Only use it when outlines are clearly thicker than detail lines, or outlines vanish too. |
+| Join areas that only meet across open paper | Rejoins paper that was cut in two at a narrow neck by gap closing. |
+
+## Checking the result
+
+- **Colour list:** the right panel lists every colour with its size. Locked areas come first, under **Locked**, then the generated ones.
+- **Highlighting:** click an area on the page, or a colour in the list, to highlight where that colour is used. Double-click a colour to zoom to its area.
+- **Selection:** Shift-click more areas on the page or in the list to select several. Marching ants go round the whole selection. The selection bar shows the count, the total size and the buttons that apply.
+- **Status bar:** pointing at an area shows its colour, its size and (for a named locked area) its name.
+- **Views:** Flat + original ink, Flat, Clean ink and Original. Ink opacity sets how strongly the ink shows over the flat. I switches the ink on and off.
+- **Guides:** gap lines and seeds can be hidden with **Show gap lines and seeds**.
+
+## Fixing by hand
+
+| Tool | Key | Use |
+|---|---|---|
+| Pick | V | Click to find an area's colour; drag to pan. Shift-click more areas, then press **Merge**, Enter or Ctrl+E to make them one colour. The first area picked keeps its colour, and the merged area is locked. |
+| Merge | M | Drag across areas that should be one colour. The result is locked. |
+| Gap line | B | Draw over a break in an outline. Areas re-split along the line. Gap lines are guides only and are never exported. |
+| Erase | E | Remove gap lines and seeds. |
+| Seed | S | Click inside a small area that was swallowed by a neighbour to give it its own colour. |
+| Lasso | L | Outline any shape to make new areas (see [The lasso](#the-lasso)). |
+
+- **Brush size:** the Brush size slider, or `[` and `]`, sets the width of gap lines and the eraser.
+- **Merges survive changes:** merges are remembered by position, so they survive when you change settings or add gap lines.
+- **Cursors:** each tool has its own cursor on the page.
+  - Merge: a crosshair with two circles.
+  - Seed: a crosshair with a seed.
+  - Lasso: a crosshair with a loop, which becomes a paint bucket inside a waiting lasso, where a click fills.
+  - Gap line: a solid ring the size of the brush, with a red pencil.
+  - Erase: a dashed ring the size of the brush, with an eraser.
+
+## The lasso
+
+### Drawing
+
+- Click to add straight lines, or hold and drag to draw freehand.
+- You can let go at any time. The path (marching ants) waits for your next click, with a dashed line showing where it would go.
+- The start point lights up when the cursor is close enough. Click it (or press Enter, or double-click) to close the loop.
+- Ctrl+Z takes back the last click or stroke.
+- Esc or Ctrl+D throws away a lasso you are drawing, and so does switching tools.
+- Trace along the middle of the ink so the edge hides under the lines.
+
+### Filling
+
+A closed lasso that lies inside one area fills at once with a new colour. One that crosses several areas waits (marching ants all round), and the part under the cursor lights up:
+
+- **Left-click inside:** the whole lasso becomes one new area with a colour no other area uses, and the lasso is done.
+- **Right-click a part:** just that part (where the lasso overlaps the area under the cursor) becomes a new area with its own colour. If the lasso crosses the same area twice, only the piece you click is filled.
+- **Right-drag from an area:** that area grows over the parts of the lasso you drag across and keeps its colour.
+
+The rules for a waiting lasso:
+
+- It keeps waiting after a right-click or right-drag, so you can fill several parts.
+- Press Enter or Esc when done, or click outside it to start a new lasso.
+- Right-drag outside the lasso still pans.
+- Every fill is locked and is one undo step: Ctrl+Z takes back the last fill and the lasso waits again.
+- With nothing filled, Ctrl+Z opens the loop again so you can carry on drawing.
+- If a fill cuts an area in two, the smaller piece gets its own colour (or joins a neighbour when it is below **Smallest area**).
+
+## Locking
+
+A locked area keeps its exact shape and colour. Sliders, **Generate flats** and reopening the project never recalculate it, and the generated areas are worked out around it.
+
+- **Lock by hand:** select one area, or Shift-click several, and press **Lock** (or K). Each keeps its own colour.
+- **Locked automatically:** merges (Merge button, Enter, Ctrl+E or the Merge tool) and lasso fills.
+  - After a merge, Ctrl+Z first moves the area back to the generated colours, still merged; a second Ctrl+Z undoes the merge.
+  - Ctrl+Z after a lasso fill takes the fill back.
+- **Changing a locked area:** merge it with other areas to grow it, or use the lasso to cut a new area out of it or grow it.
+- **Re-flatting:** a gap line, seed or eraser stroke inside a locked area re-flats just that area with the next flat and locks the pieces again. The piece covering most of it keeps its colour. An area made or grown with the lasso, or merged with one, is not changed by a gap line.
+- **Unlock:** select it and press **Unlock** (or K). It goes back to the generated colours without the merges and lassos that made it, so it is worked out from scratch.
+- **Saved with the project:** locks reopen exactly as they were.
+
+### Names
+
+- **Naming:** select one locked area and type a name in the **Name** box of the selection bar, or press N (or F2) to jump there. Enter keeps it, Esc leaves it as it was, and an empty box removes the name.
+- **Optional:** there is no default name, and a locked area can stay nameless.
+- **Where it shows:** in the selection bar, in the colour list, and in the status bar when you point at the area.
+- **Merges:** a merge keeps a locked area's name whatever order the areas were picked in. If several have names, the first one picked wins.
+- **Lasso fills and gap lines:** these keep the name on the part that keeps the colour. Newly cut-off parts have no name.
+- **Undo:** naming is an undo step.
+
+## Undo and redo
+
+- Ctrl+Z undoes and Ctrl+Shift+Z (or Ctrl+Y) redoes, up to 200 steps.
+- The history is saved with the project.
+
+## Projects
+
+**Save project** (Ctrl+S) writes `<name>.flater`, so you can come back later and keep editing before the final export.
+
+- **Contents:** the original ink file unchanged, the settings, every hand fix and lock, the undo history, the zoom and view, and a snapshot of the finished flat. A project reopens exactly as saved, without re-flatting.
+- **Newer versions of Flater:** if a later version flats differently, an old project still opens from its snapshot. Press **Generate flats** to re-flat it with the current version.
+- **Saving again:**
+  - In Chrome and Edge the first save asks where to put the file, and later saves overwrite it.
+  - Ctrl+Shift+S (or Shift-click) saves a copy under a new name.
+  - Firefox downloads a new copy each time (see [Firefox in the README](README.md#firefox)).
+- **Unsaved changes:** a dot on **Save project** and in the tab title shows them.
+- **Restore:** until you save, the latest state is kept in the browser's storage. If the tab closes or crashes, Flater offers to restore it the next time it opens.
+
+## Exporting
+
+- **Save flat** writes `<name>_flat.png`.
+- **Save clean ink** writes `<name>_ink.png`: the ink as pure black and white at the current threshold.
+- Both PNGs carry the DPI in the box at the top, which is read from the source file when it has one. That way *Place* in Photoshop doesn't rescale them.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| V, M, B, E, S, L | Pick, Merge, Gap line, Erase, Seed, Lasso |
+| Space-drag or middle-drag | Pan |
+| Scroll / Shift + scroll | Scroll up and down / sideways |
+| Ctrl + scroll, or pinch | Zoom |
+| F / 1 | Fit the page / 100% |
+| `[` / `]` | Smaller / bigger brush |
+| I | Ink on or off |
+| Esc or Ctrl+D | Clear the selection; Ctrl+D also drops a lasso being drawn |
+| Enter or Ctrl+E | Merge the selected areas (Enter also closes or finishes a lasso) |
+| K | Lock or unlock the selection |
+| N or F2 | Name the selected locked area |
+| Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
+| Ctrl+S / Ctrl+Shift+S | Save the project / save a copy |
+| Ctrl+O | Open |

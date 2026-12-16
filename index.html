@@ -133,7 +133,8 @@
         <button id="btnUnlockSel" class="btn" title="Unlock: the area goes back to the generated colours, without the merges and lassos that made it (K)">Unlock</button>
         <button id="btnMergeSel" class="btn primary" title="Make the selected areas one colour, the first one picked, and lock it (Enter or Ctrl+E)">Merge</button>
       </span>
-      <span class="sel-keys"><span id="keyMerge">Merge <kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>E</kbd></span><span>Lock / unlock <kbd>K</kbd></span><span>Deselect <kbd>Ctrl</kbd>+<kbd>D</kbd></span></span>
+      <label id="selNameRow" class="sel-name" hidden>Name <input id="selName" type="text" maxlength="60" placeholder="No name" spellcheck="false" autocomplete="off"></label>
+      <span class="sel-keys"><span id="keyName">Name <kbd>N</kbd></span><span id="keyMerge">Merge <kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>E</kbd></span><span>Lock / unlock <kbd>K</kbd></span><span>Deselect <kbd>Ctrl</kbd>+<kbd>D</kbd></span></span>
     </div>
     <ul id="palette"></ul>
   </aside>

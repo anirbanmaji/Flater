@@ -17,6 +17,7 @@
     params: { threshold: 128, gap: 4, minRegion: 300, solid: 8, thin: 0, openMerge: true },
     edits: { strokes: [], seeds: [], merges: [], lassos: [], locks: [] },
     masks: new Map(),        // lock id -> pixel mask (run lengths: start, length, ...); never changed once made
+    shapes: new Map(),       // lasso id -> { pts, sg }: the lasso a locked area was filled from, so undo can bring it back
     lockLo: 0, lockHi: 0,    // labels lockLo+1 .. lockHi in S.labels are locked areas
     lockIds: [],             // lock id of each of those labels
     lockOf: null,            // Int32Array pixel -> 1 + index in lockIds (0 = not locked)
@@ -227,6 +228,8 @@
     S.edits = P ? P.edits : { strokes: [], seeds: [], merges: [], lassos: [], locks: [] };
     S.masks = new Map();
     if (P && P.masks) Object.keys(P.masks).forEach(function (id) { S.masks.set(id, P.masks[id]); });
+    S.shapes = new Map();
+    if (P && P.shapes) Object.keys(P.shapes).forEach(function (id) { S.shapes.set(id, P.shapes[id]); });
     S.lockLo = S.lockHi = 0; S.lockIds = []; S.lockOf = null; S.pendingRelock = null;
     S.undo = P ? P.undo : []; S.redo = P ? P.redo : [];
     S.base = null; S.labels = null; S.regions = []; S.sel = []; S.baseKey = null;
@@ -387,6 +390,7 @@
     S.lockLo = Ku; S.lockHi = Ku + nL;
     S.lockIds = locks.map(function (lk) { return lk.id; });
     S.K = K; S.colors = colors;
+    S.labVer = (S.labVer || 0) + 1;
     computeRegions();
     renderFlat();
     renderPalette();
@@ -523,6 +527,21 @@
     S.masks.set(id, rle);
     return id;
   }
+  var shapeSeq = 0;
+  function addShape(pts, sg) {
+    var id = 'z' + Date.now().toString(36) + (++shapeSeq).toString(36) + Math.random().toString(36).slice(2, 5);
+    S.shapes.set(id, { pts: pts, sg: sg });
+    return id;
+  }
+  function nameOfLabel(L) { var e = lockEntry(lockIdOf(L)); return (e && e.n) || ''; }
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]; }); }
+  function lockEntry(id) { for (var k = 0; k < S.edits.locks.length; k++) if (S.edits.locks[k].id === id) return S.edits.locks[k]; return null; }
+  // The lasso fill the step from edits `a` to edits `b` made: the new lock entry carrying its lasso (lz).
+  function lassoActionIn(a, b) {
+    var had = new Set(a.locks.map(function (lk) { return lk.id; }));
+    for (var k = b.locks.length - 1; k >= 0; k--) if (b.locks[k].lz && !had.has(b.locks[k].id)) return b.locks[k];
+    return null;
+  }
   function eachRun(rle, cb) {
     for (var k = 0; k < rle.length; k += 2) for (var p = rle[k], e = p + rle[k + 1]; p < e; p++) cb(p);
   }
@@ -627,6 +646,19 @@
     status('Unlocked ' + (ids.length === 1 ? 'one area' : ids.length + ' areas') + (dropped ? ', dropping the merges and lassos that made ' + (ids.length === 1 ? 'it' : 'them') : ''));
     return true;
   }
+  // Give a locked area a name, or take it away with an empty one.
+  function nameLock(L, name) {
+    var id = lockIdOf(L), cur = lockEntry(id);
+    name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!cur || (cur.n || '') === name) return false;
+    commit(function (ed) {
+      ed.locks.forEach(function (lk) { if (lk.id === id) { if (name) lk.n = name; else delete lk.n; } });
+    }, false);
+    selectLocks([id]);
+    status(name ? 'Named ' + hex(cur.c >>> 0) + ' "' + name + '"' : 'Removed the name of ' + hex(cur.c >>> 0));
+    return true;
+  }
+
   // K: lock the selection, or unlock it when everything selected is already locked.
   function toggleLock() {
     if (!S.sel.length) { status('Select areas first, then press K to lock them'); return; }
@@ -641,48 +673,48 @@
     labs.forEach(function (L) { on[L] = 1; });
     var mask = masksBy(function (p) { return on[lab[p]]; }).get(1);
     var oldIds = labs.map(lockIdOf).filter(Boolean);
+    var fx = oldIds.some(function (id) { var e = lockEntry(id); return e && e.fx; });
+    // a merged area keeps a locked area's name, whatever order the areas were picked in; with
+    // several named ones, the first picked wins
+    var nm = oldIds.map(function (id) { var e = lockEntry(id); return (e && e.n) || ''; }).filter(Boolean)[0];
     commit(function (ed) { ed.merges.push(pts); }, false);
     if (!mask) return;
     var id = addMask(mask);
     commit(function (ed) {
       ed.locks = ed.locks.filter(function (lk) { return oldIds.indexOf(lk.id) < 0; });
-      ed.locks.push({ id: id, c: c });
+      var e = { id: id, c: c };
+      if (fx) e.fx = 1;
+      if (nm) e.n = nm;
+      ed.locks.push(e);
     }, false);
     selectLocks([id]);
     status('Merged ' + n + ' areas into ' + hex(c) + ' and locked it');
   }
 
-  // A closed lasso is locked too (its own undo step). It cuts its shape out of locked areas under it.
-  // A locked area can be several islands (a merge of areas that do not touch): every island stays in
-  // it, and only the pieces the lasso cuts off an island get their own colour (slivers go to the lasso).
-  function lockLasso(pts, c) {
-    var N = S.N, inP = new Uint8Array(N), hit = new Set();
-    fillPolygon(pts, function (p) { inP[p] = 1; var id = lockAt(p); if (id) hit.add(id); });
+  // Cut the `mark` pixels out of the locked areas under them (all but keepId). A locked area can be
+  // several islands (a merge of areas that do not touch): every island stays in it, and only the pieces
+  // the cut leaves apart from their island get their own colour; slivers below Smallest area are added
+  // to `mark`. Returns { gone: lock ids to drop, repl: lock entries to add, pal: colours now in use }.
+  function carveLocks(mark, keepId) {
+    var N = S.N, hit = new Set(), p;
+    for (p = 0; p < N; p++) if (mark[p]) { var id0 = lockAt(p); if (id0 && id0 !== keepId) hit.add(id0); }
     var minR = S.params.minRegion, pal = allColors(), repl = [], isl = new Int32Array(N);
     hit.forEach(function (id) {
-      var mask = S.masks.get(id), col = (S.edits.locks.filter(function (lk) { return lk.id === id; })[0] || {}).c >>> 0;
-      maskPieces(mask, null).forEach(function (px, k) { px.forEach(function (p) { isl[p] = k + 1; }); });
-      var rest = maskPieces(mask, inP), main = new Map(), keep = [];
+      var mask = S.masks.get(id), old = lockEntry(id) || {}, col = old.c >>> 0;
+      var entry = function (px, cc, nm) { var e = { id: addMask(maskOfPixels(px)), c: cc }; if (old.fx) e.fx = 1; if (nm) e.n = nm; return e; };
+      maskPieces(mask, null).forEach(function (px, k) { px.forEach(function (q) { isl[q] = k + 1; }); });
+      var rest = maskPieces(mask, mark), main = new Map(), keep = [];
       rest.forEach(function (px) { if (!main.has(isl[px[0]])) main.set(isl[px[0]], px); }); // biggest first
       rest.forEach(function (px) {
         if (main.get(isl[px[0]]) === px) { for (var i = 0; i < px.length; i++) keep.push(px[i]); return; }
-        if (px.length < minR) { px.forEach(function (p) { inP[p] = 1; }); return; }
+        if (px.length < minR) { px.forEach(function (q) { mark[q] = 1; }); return; }
         var cc = freshColor(pal, []);
         pal = Uint32Array.from(Array.prototype.slice.call(pal).concat([cc]));
-        repl.push({ id: addMask(maskOfPixels(px)), c: cc });
+        repl.push(entry(px, cc));
       });
-      if (keep.length) repl.unshift({ id: addMask(maskOfPixels(keep)), c: col });
+      if (keep.length) repl.unshift(entry(keep, col, old.n));
     });
-    var px = [];
-    for (var p = 0; p < N; p++) if (inP[p]) px.push(p);
-    if (!px.length) return;
-    var id = addMask(maskOfPixels(px)), gone = [];
-    hit.forEach(function (h) { gone.push(h); });
-    commit(function (ed) {
-      ed.locks = ed.locks.filter(function (lk) { return gone.indexOf(lk.id) < 0; }).concat(repl);
-      ed.locks.push({ id: id, c: c >>> 0 });
-    }, false);
-    selectLocks([id]);
+    return { gone: Array.from(hit), repl: repl, pal: pal };
   }
 
   // Locked areas under a gap line or eraser stroke (or at a seed) are re-flatted when the new flat comes.
@@ -693,6 +725,7 @@
     return Array.from(ids);
   }
   function relockLater(ids) {
+    ids = ids.filter(function (id) { var e = lockEntry(id); return e && !e.fx; });   // lasso-made areas keep their shape
     if (ids.length) S.pendingRelock = { ids: ids, key: strokesKey() };
   }
 
@@ -741,17 +774,21 @@
     var pairs = [];
     over.forEach(function (n, key) { pairs.push([n, Math.floor(key / 65536), key % 65536]); });
     pairs.sort(function (a, b) { return b[0] - a[0]; });
-    var colOf = new Map(), usedOld = new Set();
+    var colOf = new Map(), nameOf = new Map(), usedOld = new Set();
     pairs.forEach(function (pr) {
       if (colOf.has(pr[1]) || usedOld.has(pr[2])) return;
-      colOf.set(pr[1], locks[idx[pr[2] - 1]].c >>> 0); usedOld.add(pr[2]);
+      var old = locks[idx[pr[2] - 1]];
+      colOf.set(pr[1], old.c >>> 0); usedOld.add(pr[2]);
+      if (old.n) nameOf.set(pr[1], old.n);
     });
     var pal = allColors();
     var ms = masksBy(function (p) { return comp[p] ? to[comp[p]] : 0; }), fresh = [];
     ms.forEach(function (rle, piece) {
       var cc = colOf.get(piece);
       if (cc == null) { cc = freshColor(pal, []); pal = Uint32Array.from(Array.prototype.slice.call(pal).concat([cc])); }
-      fresh.push({ id: addMask(rle), c: cc });
+      var e = { id: addMask(rle), c: cc };
+      if (nameOf.has(piece)) e.n = nameOf.get(piece);
+      fresh.push(e);
     });
     var first = Math.min.apply(null, idx), out = [];
     locks.forEach(function (lk, k) {
@@ -844,7 +881,12 @@
   // Outline along pixel edges of the areas marked in `on` (indexed by label), as an SVG path:
   // outer edges and holes of every separate piece, but no lines between selected areas that touch.
   function outlinePath(on, b) {
-    var w = S.w, h = S.h, lab = S.labels, W1 = w + 1, out = new Map();
+    var lab = S.labels;
+    return outlineWhere(function (i) { return on[lab[i]]; }, b);
+  }
+  // Outline of the pixels inside(i) says are in, within the box b = [x0, y0, x1, y1].
+  function outlineWhere(inside, b) {
+    var w = S.w, h = S.h, W1 = w + 1, out = new Map();
     var add = function (a, c) {
       var e = out.get(a);
       if (e === undefined) out.set(a, c);
@@ -853,11 +895,11 @@
     };
     for (var y = b[1]; y <= b[3]; y++) {
       for (var x = b[0], i = y * w + x; x <= b[2]; x++, i++) {
-        if (!on[lab[i]]) continue;
-        if (y === 0 || !on[lab[i - w]]) add(y * W1 + x, y * W1 + x + 1);
-        if (x === w - 1 || !on[lab[i + 1]]) add(y * W1 + x + 1, (y + 1) * W1 + x + 1);
-        if (y === h - 1 || !on[lab[i + w]]) add((y + 1) * W1 + x + 1, (y + 1) * W1 + x);
-        if (x === 0 || !on[lab[i - 1]]) add((y + 1) * W1 + x, y * W1 + x);
+        if (!inside(i)) continue;
+        if (y === 0 || !inside(i - w)) add(y * W1 + x, y * W1 + x + 1);
+        if (x === w - 1 || !inside(i + 1)) add(y * W1 + x + 1, (y + 1) * W1 + x + 1);
+        if (y === h - 1 || !inside(i + w)) add((y + 1) * W1 + x + 1, (y + 1) * W1 + x);
+        if (x === 0 || !inside(i - 1)) add((y + 1) * W1 + x, y * W1 + x);
       }
     }
     var take = function (v) {
@@ -961,7 +1003,7 @@
     $$('#overlay .seedmark').forEach(function (n) { n.setAttribute('r', 5 / z); n.style.strokeWidth = 1.5 / z; });
     $$('#overlay .mergepath').forEach(function (n) { n.style.strokeWidth = 3 / z; });
     scaleLasso();
-    var bc = $('#overlay .brushcur'); if (bc) bc.style.strokeWidth = 1 / z;
+    var bc = $('#overlay .brushcur'); if (bc) { bc.style.strokeWidth = 1 / z; if (bc.classList.contains('erase')) bc.style.strokeDasharray = (3 / z) + ' ' + (2 / z); }
   }
 
   /* ------------------------------------------------------------------ */
@@ -977,8 +1019,8 @@
     var html = [], locked = [], free = [];
     regs.forEach(function (r) { (isLockLabel(r.label) ? locked : free).push(r); });
     var row = function (r, lk) {
-      var hx = hex(r.color);
-      html.push('<li data-l="' + r.label + '"' + (S.sel.indexOf(r.label) >= 0 ? ' class="sel"' : '') + '><span class="sw" style="background:' + hx + '"></span><span class="hex">' + hx + (lk ? LOCK_ICON : '') + '</span><span class="px">' + fmt(r.area) + ' px²</span></li>');
+      var hx = hex(r.color), nm = lk ? nameOfLabel(r.label) : '';
+      html.push('<li data-l="' + r.label + '"' + (S.sel.indexOf(r.label) >= 0 ? ' class="sel"' : '') + (nm ? ' title="' + esc(nm) + '"' : '') + '><span class="sw" style="background:' + hx + '"></span><span class="hex">' + hx + (lk ? LOCK_ICON : '') + (nm ? '<span class="nm">' + esc(nm) + '</span>' : '') + '</span><span class="px">' + fmt(r.area) + ' px²</span></li>');
     };
     html.push('<li class="pal-sec">' + LOCK_ICON + 'Locked<span>' + locked.length + '</span></li>');
     if (!locked.length) html.push('<li class="pal-empty">Nothing locked yet. Select areas and press <kbd>K</kbd>; merges and lassos lock themselves.</li>');
@@ -1013,12 +1055,31 @@
     if (n >= 1) {
       var area = 0, nLocked = 0;
       S.sel.forEach(function (L) { var r = S.regions[S.regionByLabel[L]]; if (r) area += r.area; if (isLockLabel(L)) nLocked++; });
-      $('#selText').innerHTML = '<b>' + n + ' selected</b><small>' + fmt(area) + ' px²' + (nLocked ? ' · ' + (nLocked === n ? (n === 1 ? 'locked' : 'all locked') : nLocked + ' locked') : '') + '</small>';
+      var one = n === 1 && isLockLabel(S.sel[0]), nm1 = one ? nameOfLabel(S.sel[0]) : '';
+      $('#selText').innerHTML = '<b>' + (nm1 ? esc(nm1) : n + ' selected') + '</b><small>' + fmt(area) + ' px²' + (nLocked ? ' · ' + (nLocked === n ? (n === 1 ? 'locked' : 'all locked') : nLocked + ' locked') : '') + '</small>';
       $('#btnMergeSel').hidden = n < 2;
       $('#btnLockSel').hidden = nLocked === n;
       $('#btnUnlockSel').hidden = !nLocked;
       $('#keyMerge').hidden = n < 2;
+      // one locked area selected: its name can be typed in
+      $('#selNameRow').hidden = !one;
+      $('#keyName').hidden = !one;
+      var box = $('#selName');
+      if (one && document.activeElement !== box) { box.value = nm1; box.dataset.l = S.sel[0]; }
     }
+  }
+  function commitName() {
+    var box = $('#selName'), L = +box.dataset.l;
+    if (L && isLockLabel(L)) nameLock(L, box.value);
+  }
+  $('#selName').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); commitName(); this.blur(); }
+    else if (e.key === 'Escape') { e.preventDefault(); this.value = nameOfLabel(+this.dataset.l); this.blur(); }
+  });
+  $('#selName').addEventListener('change', commitName);
+  function focusName() {
+    if (S.sel.length !== 1 || !isLockLabel(S.sel[0])) { status(S.sel.length === 1 ? 'Lock the area first (K), then name it' : 'Select one locked area to name it'); return; }
+    var box = $('#selName'); box.focus(); box.select();
   }
 
   // A pixel deep inside area L: the middle of its longest horizontal run. Merges are stored as points,
@@ -1125,14 +1186,53 @@
     barrier: 'Draw over a break in an outline. Areas re-split along the line. The line is a guide only; it is not exported.',
     erase: 'Drag over gap lines or seeds to remove them.',
     seed: 'Click inside an area that got swallowed by its neighbour to give it its own colour. Use with a gap line if it leaks.',
-    lasso: 'Click to add straight lines; hold and drag to draw freehand. Let go any time: the path waits for your next click. Click the start point when it lights up (or press Enter, or double-click) to close it into a new area with a colour nobody else uses. Trace along the middle of the ink so the edge hides under the lines. Ctrl+Z takes back the last part; Esc or Ctrl+D cancels.'
+    lasso: 'Click to add straight lines; hold and drag to draw freehand. Let go any time: the path waits for your next click. Click the start point when it lights up (or press Enter, or double-click) to close it. Inside one area it fills at once; across areas it waits: left-click inside fills it all with a new colour, right-click gives just the highlighted part a new colour, right-drag from an area extends it over the parts you drag across. Enter or Esc when done. Ctrl+Z takes back the last part or fill.'
   };
+  /* Canvas cursors: a crosshair (or, for the brush tools, a small centre mark inside the brush ring)
+     with a badge for the tool, so every tool looks different on the page. */
+  var CUR = (function () {
+    // a white outline under each shape, so it shows on dark and light colours alike
+    var halo = function (shape) {
+      return shape.replace(/ (fill|fill-opacity|stroke|stroke-width)="[^"]*"/g, '').replace('/>', ' fill="none" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/>') + shape;
+    };
+    var cross = halo('<path d="M10 1v6M10 13v6M1 10h6M13 10h6" stroke="#000" stroke-width="1.2"/>');
+    var dot = halo('<path d="M10 7v6M7 10h6" stroke="#000" stroke-width="1.2"/>');
+    var make = function (base, badge, fallback) {
+      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">' + base + badge + '</svg>';
+      return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 10 10, ' + fallback;
+    };
+    return {
+      // two overlapping areas
+      merge: make(cross, halo('<circle cx="20.5" cy="24" r="5" fill="#ffd400" stroke="#000"/>') + halo('<circle cx="26" cy="24" r="5" fill="#ffd400" fill-opacity=".55" stroke="#000"/>'), 'crosshair'),
+      // a seed with a leaf
+      seed: make(cross, halo('<circle cx="23" cy="26" r="4.5" fill="#22d36b" stroke="#000"/>') + halo('<path d="M23.5 21.5c0-3.5 2.5-5 6-5c0 3.5-2.5 5-6 5z" fill="#22d36b" stroke="#000"/>'), 'crosshair'),
+      // a rope loop
+      lasso: make(cross, halo('<ellipse cx="24.5" cy="20.5" rx="6.5" ry="4.2" fill="none" stroke="#000" stroke-width="1.6"/>') + halo('<path d="M19.5 23.5c-1.5 3 .5 5.5 3.5 6.5" fill="none" stroke="#000" stroke-width="1.6"/>'), 'crosshair'),
+      // a paint bucket: this click fills
+      fill: make(cross, halo('<path d="M17 22.5l6.5-6.5 7 7-6.5 6.5z" fill="#ffd400" stroke="#000"/>') + halo('<path d="M17 22.5h13.5" stroke="#000"/>'), 'copy'),
+      // a red pencil (gap lines are red)
+      barrier: make(dot, halo('<path d="M17 30.5l1.5-5.5 9-9 4 4-9 9z" fill="#ff2e4d" stroke="#000"/>') + halo('<path d="M17 30.5l1.5-5.5 4 4z" fill="#fff" stroke="#000"/>'), 'crosshair'),
+      // an eraser block
+      erase: make(dot, halo('<path d="M16.5 26.5l9-9 6 6-7 7h-4z" fill="#f4a3c0" stroke="#000"/>') + halo('<path d="M21 22l6 6" stroke="#000"/>'), 'crosshair')
+    };
+  })();
+  function toolCursor() {
+    if (spaceDown) return 'grab';
+    var t = S.tool;
+    if (t === 'pick') return 'default';
+    if (t === 'lasso' && lasso) {
+      if (lassoWaiting()) return insideLasso(lasso.hover) ? CUR.fill : CUR.lasso;
+      if (lasso.hot) return 'pointer';
+    }
+    return CUR[t] || 'crosshair';
+  }
+  function setCursor() { vp.style.cursor = toolCursor(); }
   function setTool(t) {
     if (t !== 'lasso' && lasso) { if (!cancelLasso()) dropLasso(); updateUndoButtons(); }
     S.tool = t;
     $$('.tool').forEach(function (b) { b.classList.toggle('on', b.dataset.tool === t); });
     $('#toolHint').textContent = TOOL_HINTS[t];
-    vp.style.cursor = t === 'pick' ? 'default' : (t === 'barrier' || t === 'erase') ? 'none' : 'crosshair';
+    setCursor();
     updateBrushCursor();
   }
   $$('.tool').forEach(function (b) { b.addEventListener('click', function () { setTool(b.dataset.tool); }); });
@@ -1150,10 +1250,12 @@
     var c = $('#overlay .brushcur');
     var show = (S.tool === 'barrier' || S.tool === 'erase') && lastPt && S.w;
     if (!show) { if (c) c.remove(); return; }
-    if (!c) { c = document.createElementNS(SVGNS, 'circle'); c.setAttribute('class', 'brushcur'); svg.appendChild(c); }
+    if (!c) { c = document.createElementNS(SVGNS, 'circle'); svg.appendChild(c); }
+    c.setAttribute('class', 'brushcur ' + S.tool);
     c.setAttribute('cx', lastPt[0]); c.setAttribute('cy', lastPt[1]);
     c.setAttribute('r', Math.max(0.5, S.brush / 2));
     c.style.strokeWidth = 1 / S.view.z;
+    c.style.strokeDasharray = S.tool === 'erase' ? (3 / S.view.z) + ' ' + (2 / S.view.z) : '';
   }
 
   function imgPt(e) {
@@ -1167,6 +1269,12 @@
     vp.focus();
     var p = imgPt(e);
     try { vp.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
+    if (e.button === 2 && !spaceDown && S.tool === 'lasso' && insideLasso(p)) {
+      // right-click a part of a closed lasso, or right-drag from one area across others
+      drag = { mode: 'lassoR', sx: e.clientX, sy: e.clientY, moved: false, pt: p, A: S.labels[Math.floor(p[1]) * S.w + Math.floor(p[0])], pieces: [], ids: new Set(), path: [p], last: p };
+      e.preventDefault();
+      return;
+    }
     if (e.button === 1 || e.button === 2 || spaceDown) {
       drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, tx: S.view.tx, ty: S.view.ty, moved: true };
       e.preventDefault();
@@ -1202,11 +1310,11 @@
     lastPt = p;
     updateHover(p);
     updateBrushCursor();
-    if (!drag && S.tool === 'lasso' && lassoOpen()) { lasso.hover = p; drawLasso(); }
+    if (!drag && S.tool === 'lasso' && (lassoOpen() || lassoWaiting())) { lasso.hover = p; drawLasso(); }
     if (!drag) return;
-    if (drag.mode === 'pan' || drag.mode === 'pick') {
+    if (drag.mode === 'pan' || drag.mode === 'pick' || drag.mode === 'lassoL') {
       var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
-      if (drag.mode === 'pick' && !drag.moved && Math.hypot(dx, dy) < 4) return;
+      if (drag.mode !== 'pan' && !drag.moved && Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
       S.view.tx = drag.tx + dx; S.view.ty = drag.ty + dy;
       applyView();
@@ -1217,6 +1325,15 @@
       updateMergePath();
     } else if (drag.mode === 'lasso') {
       lassoMove(p, e);
+    } else if (drag.mode === 'lassoR') {
+      if (!lassoWaiting()) return;
+      lasso.hover = p;
+      if (!drag.moved) {
+        if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < LASSO_TAP) return;
+        drag.moved = true;
+      }
+      lassoDragSample(p);
+      drawLasso();
     } else if (drag.mode === 'stroke') {
       var pts = drag.pts, lx = pts[pts.length - 2], ly = pts[pts.length - 1];
       if (Math.hypot(p[0] - lx, p[1] - ly) < 0.75) return;
@@ -1260,6 +1377,12 @@
       relockLater(touched);
     } else if (d.mode === 'lasso') {
       lassoRelease(d, e && e.type === 'pointerup' ? imgPt(e) : null);
+    } else if (d.mode === 'lassoL') {
+      if (!d.moved && lassoWaiting()) fillLassoAll();
+    } else if (d.mode === 'lassoR') {
+      if (!lassoWaiting()) return;
+      if (e && e.type === 'pointercancel') { drawLasso(); return; }
+      if (d.moved) extendInLasso(d); else fillLassoPart(d.pt);
     } else if (d.mode === 'seed') {
       var x = Math.floor(d.pt[0]), y = Math.floor(d.pt[1]);
       if (x >= 0 && y >= 0 && x < S.w && y < S.h) {
@@ -1312,12 +1435,17 @@
 
   /* Lasso: a click adds a straight line from the last point, a press-and-drag adds a freehand
      stroke. The path stays open between presses (marching ants). Clicking the start point,
-     Enter or a double-click closes it into a new area. Each click or stroke is one undo step. */
-  var lasso = null;        // { segs: [[x,y,...] per click or stroke], redo: [], fromUndo, hover, hot, g }
+     Enter or a double-click closes it. A closed lasso that lies inside one area fills at once;
+     otherwise it waits: left-click inside fills all of it, right-click fills the part under the
+     cursor, right-drag from an area extends it over the parts dragged across. Each click or
+     stroke, and each fill, is one undo step. */
+  var lasso = null;        // { segs: [[x,y,...] per click or stroke], redo: [], fromUndo, hover, hot, g,
+                           //   closed, inP, shape, stamp, hp } (closed: waiting for a fill)
   var LASSO_CLOSE = 12;    // screen px around the start point where a click closes the loop
   var LASSO_TAP = 4;       // a press that moves less than this many screen px is a click
   var lassoClosedAt = 0;
-  function lassoOpen() { return !!(lasso && lasso.segs.length); }
+  function lassoOpen() { return !!(lasso && lasso.segs.length && !lasso.closed); }
+  function lassoWaiting() { return !!(lasso && lasso.closed); }
   function lassoPts(extra) {
     var out = [];
     lasso.segs.forEach(function (s) { for (var i = 0; i < s.length; i++) out.push(s[i]); });
@@ -1328,28 +1456,44 @@
   function lassoLast() { var s = lasso.segs[lasso.segs.length - 1]; return [s[s.length - 2], s[s.length - 1]]; }
   function lassoStart() { return [lasso.segs[0][0], lasso.segs[0][1]]; }
   function nearLassoStart(p) { var s = lassoStart(); return Math.hypot(p[0] - s[0], p[1] - s[1]) <= LASSO_CLOSE / S.view.z; }
+  function insideLasso(p) {
+    if (!lassoWaiting() || !p) return false;
+    var x = Math.floor(p[0]), y = Math.floor(p[1]);
+    return x >= 0 && y >= 0 && x < S.w && y < S.h && !!lasso.inP[y * S.w + x];
+  }
   function lassoEls() {
     if (lasso.g) return lasso.g;
     var mk = function (tag, cls) { var n = document.createElementNS(SVGNS, tag); n.setAttribute('class', cls + ' svg-lasso'); svg.appendChild(n); return n; };
-    lasso.g = { prev: mk('line', 'lasso-preview'), base: mk('polyline', 'ants-base lasso-line'), ants: mk('polyline', 'ants lasso-line'), ring: mk('circle', 'lasso-start') };
+    lasso.g = { piece: mk('path', 'lasso-piece'), prev: mk('line', 'lasso-preview'), base: mk('polyline', 'ants-base lasso-line'), ants: mk('polyline', 'ants lasso-line'), ring: mk('circle', 'lasso-start'), drag: mk('polyline', 'mergepath') };
     if (!antsRaf) antsRaf = requestAnimationFrame(animateAnts);
     return lasso.g;
   }
   function removeLassoEls() { clearSvg('lasso'); if (lasso) lasso.g = null; }
   function dropLasso() {
-    if (drag && drag.mode === 'lasso') drag = null;
+    if (drag && /^lasso/.test(drag.mode)) drag = null;
     removeLassoEls(); lasso = null;
-    if (S.tool === 'lasso' && !spaceDown) vp.style.cursor = 'crosshair';
+    setCursor();
   }
   function drawLasso() {
-    if (!lassoOpen()) { removeLassoEls(); if (S.tool === 'lasso' && !spaceDown) vp.style.cursor = 'crosshair'; return; }
-    var g = lassoEls();
+    if (!lassoOpen() && !lassoWaiting()) { removeLassoEls(); setCursor(); return; }
+    var g = lassoEls(), waiting = lassoWaiting();
     var stroke = drag && drag.mode === 'lasso' && drag.moved ? drag.pts : null;
     var pts = lassoPts(stroke), out = [];
     for (var i = 0; i < pts.length; i += 2) out.push(pts[i] + ',' + pts[i + 1]);
+    if (waiting) out.push(pts[0] + ',' + pts[1]);
     g.base.setAttribute('points', out.join(' '));
     g.ants.setAttribute('points', out.join(' '));
+    g.base.classList.toggle('closed', waiting);
     var s = lassoStart(), hover = lasso.hover;
+    if (waiting) {
+      lasso.hot = false;
+      g.ring.style.display = 'none'; g.prev.style.display = 'none';
+      drawLassoPiece();
+      setCursor();
+      scaleLasso();
+      return;
+    }
+    g.ring.style.display = ''; g.piece.setAttribute('d', ''); g.drag.setAttribute('points', '');
     // the start point lights up when a click (or the end of this stroke) there would close the loop
     lasso.hot = !!hover && nearLassoStart(hover) && pts.length >= 6;
     g.ring.setAttribute('cx', s[0]); g.ring.setAttribute('cy', s[1]);
@@ -1362,7 +1506,7 @@
       g.prev.setAttribute('x2', t[0]); g.prev.setAttribute('y2', t[1]);
     }
     g.prev.style.display = showPrev ? '' : 'none';
-    if (S.tool === 'lasso' && !spaceDown) vp.style.cursor = lasso.hot ? 'pointer' : 'crosshair';
+    setCursor();
     scaleLasso();
   }
   function scaleLasso() {
@@ -1374,10 +1518,59 @@
     g.prev.style.strokeDasharray = (3 / z) + ' ' + (3 / z);
     g.ring.style.strokeWidth = 1.5 / z;
     g.ring.setAttribute('r', (lasso.hot ? LASSO_CLOSE : 4) / z);
+    g.piece.style.strokeWidth = 1.5 / z;
+    g.drag.style.strokeWidth = 3 / z;
   }
+
+  // The part of the waiting lasso under p: the connected piece of the lasso covered by the area at p.
+  // Its pixels get a fresh stamp number in lasso.stamp; returns { id, L, n, bb } or null.
+  function lassoPieceAt(p) {
+    if (!insideLasso(p)) return null;
+    var w = S.w, N = S.N, lab = S.labels, inP = lasso.inP, st = lasso.stamp;
+    var s0 = Math.floor(p[1]) * w + Math.floor(p[0]), L = lab[s0], id = ++lasso.sid;
+    var stack = [s0], n = 0, bb = [w, S.h, -1, -1];
+    st[s0] = id;
+    while (stack.length) {
+      var q = stack.pop(), x = q % w, y = (q - x) / w;
+      n++;
+      if (x < bb[0]) bb[0] = x; if (x > bb[2]) bb[2] = x; if (y < bb[1]) bb[1] = y; if (y > bb[3]) bb[3] = y;
+      if (x > 0 && inP[q - 1] && st[q - 1] !== id && lab[q - 1] === L) { st[q - 1] = id; stack.push(q - 1); }
+      if (x < w - 1 && inP[q + 1] && st[q + 1] !== id && lab[q + 1] === L) { st[q + 1] = id; stack.push(q + 1); }
+      if (q >= w && inP[q - w] && st[q - w] !== id && lab[q - w] === L) { st[q - w] = id; stack.push(q - w); }
+      if (q + w < N && inP[q + w] && st[q + w] !== id && lab[q + w] === L) { st[q + w] = id; stack.push(q + w); }
+    }
+    return { id: id, L: L, n: n, bb: bb };
+  }
+  // Highlight what a right-click would fill (or, during a right-drag, the parts it will add).
+  function drawLassoPiece() {
+    var g = lasso.g; if (!g) return;
+    var d = drag && drag.mode === 'lassoR' ? drag : null;
+    if (d) {
+      if (!d.pieces.length) { g.piece.setAttribute('d', ''); }
+      else {
+        var ids = new Set(d.pieces.map(function (pc) { return pc.id; })), bb = [S.w, S.h, -1, -1];
+        d.pieces.forEach(function (pc) { bb = [Math.min(bb[0], pc.bb[0]), Math.min(bb[1], pc.bb[1]), Math.max(bb[2], pc.bb[2]), Math.max(bb[3], pc.bb[3])]; });
+        var st0 = lasso.stamp;
+        g.piece.setAttribute('d', outlineWhere(function (i) { return ids.has(st0[i]); }, bb));
+      }
+      g.drag.setAttribute('points', d.path.map(function (q) { return q[0] + ',' + q[1]; }).join(' '));
+      return;
+    }
+    g.drag.setAttribute('points', '');
+    var hp = lasso.hp, h = lasso.hover;
+    if (!insideLasso(h)) { lasso.hp = null; g.piece.setAttribute('d', ''); return; }
+    var i0 = Math.floor(h[1]) * S.w + Math.floor(h[0]);
+    if (hp && hp.ver === S.labVer && lasso.stamp[i0] === hp.id) return;   // still over the same part
+    hp = lasso.hp = lassoPieceAt(h);
+    hp.ver = S.labVer;
+    var st = lasso.stamp, id = hp.id;
+    g.piece.setAttribute('d', outlineWhere(function (i) { return st[i] === id; }, hp.bb));
+  }
+
   // A new click or stroke: it replaces anything undone, like any other edit.
   function lassoChanged(msg) {
     lasso.redo = [];
+    lasso.shape = null; lasso.reclose = false;
     if (lasso.fromUndo) { lasso.fromUndo = false; S.redo = []; }
     updateUndoButtons();
     drawLasso();
@@ -1385,6 +1578,10 @@
   }
   function lassoPress(p, e) {
     if (Date.now() - lassoClosedAt < 400) return;   // the second click of a double-click that closed it
+    if (lassoWaiting()) {
+      if (insideLasso(p)) { drag = { mode: 'lassoL', sx: e.clientX, sy: e.clientY, tx: S.view.tx, ty: S.view.ty, moved: false }; return; }
+      finishWaiting();                               // a press outside starts a new lasso
+    }
     var first = !lassoOpen();
     if (first) { removeLassoEls(); lasso = { segs: [[r1(p[0]), r1(p[1])]], redo: [], fromUndo: false, hover: p }; }
     drag = { mode: 'lasso', sx: e.clientX, sy: e.clientY, down: [r1(p[0]), r1(p[1])], pts: [], moved: false, first: first };
@@ -1422,15 +1619,35 @@
       lassoChanged();
     }
   }
-  function closeLasso() {
+  var WAIT_HINT = 'Left-click inside to fill the whole lasso with a new colour, right-click a part to give just that part a new colour, or right-drag from an area to extend it over the parts you drag across. Enter or Esc when done.';
+  // Close the loop. Inside one area it fills at once; otherwise it waits for a fill (or with waitOnly).
+  function closeLasso(waitOnly) {
     if (!lassoOpen()) return false;
     if (drag && drag.mode === 'lasso') drag = null;
     if (lassoCount() < 3) { status('Add at least three points before closing the lasso'); return false; }
-    var sg = lasso.segs.map(function (s) { return s.length / 2; });
-    if (!finishLasso(lassoPts(), sg)) return false;
+    var pts = lassoPts(), inP = new Uint8Array(S.N), labs = new Set(), count = 0, lab = S.labels;
+    fillPolygon(pts, function (p) { inP[p] = 1; count++; labs.add(lab[p]); });
+    if (!count) { status('That lasso holds no whole pixel'); return false; }
     lassoClosedAt = Date.now();
-    dropLasso();
-    updateUndoButtons();
+    if (!lasso.shape) lasso.shape = addShape(pts, lasso.segs.map(function (s) { return s.length / 2; }));
+    lasso.closed = true; lasso.reclose = false; lasso.inP = inP;
+    lasso.stamp = new Int32Array(S.N); lasso.sid = 0; lasso.hp = null;
+    if (labs.size === 1 && !waitOnly) { fillLassoAll(); return true; }
+    drawLasso(); updateUndoButtons();
+    status('Lasso closed. ' + WAIT_HINT);
+    return true;
+  }
+  // Has this waiting lasso filled anything yet (is the last edit one of its fills)?
+  function lassoHasFills() {
+    if (!lassoWaiting() || !S.undo.length) return false;
+    var a = lassoActionIn(fullEdits(JSON.parse(S.undo[S.undo.length - 1])), S.edits);
+    return !!a && a.lz === lasso.shape;
+  }
+  function finishWaiting() {
+    if (!lassoWaiting()) return false;
+    var had = lassoHasFills();
+    dropLasso(); updateUndoButtons();
+    status(had ? 'Lasso done' : 'Lasso cancelled');
     return true;
   }
   // Ctrl+Z while the lasso is open takes back its last click or stroke.
@@ -1441,16 +1658,35 @@
     updateUndoButtons();
     status(lassoOpen() ? 'Removed the last part of the lasso' : 'Lasso removed');
   }
-  // Undoing a closed lasso opens it again with all its clicks and strokes.
-  function reopenLasso(ls) {
-    var segs = [], sg = ls.sg || [ls.pts.length / 2], i = 0;
-    sg.forEach(function (n) { segs.push(ls.pts.slice(i, i + 2 * n)); i += 2 * n; });
+  function segsOf(pts, sg) {
+    var segs = [], i = 0;
+    (sg || [pts.length / 2]).forEach(function (n) { segs.push(pts.slice(i, i + 2 * n)); i += 2 * n; });
+    return segs;
+  }
+  // A waiting lasso with nothing filled yet opens again on Ctrl+Z, to carry on drawing.
+  function openLassoAgain() {
+    lasso.closed = false; lasso.inP = null; lasso.stamp = null; lasso.hp = null;
+    lasso.reclose = true; lasso.hover = lastPt;
+    drawLasso(); updateUndoButtons();
+    status('Lasso opened again: Ctrl+Z removes its last part, click the start point to close it');
+  }
+  // Undoing a lasso fill brings the closed lasso back, waiting.
+  function waitLassoFromShape(shapeId, quiet) {
+    var sh = S.shapes.get(shapeId);
     dropLasso();
-    lasso = { segs: segs, redo: [], fromUndo: true, hover: lastPt };
+    lasso = { segs: segsOf(sh.pts, sh.sg), redo: [], fromUndo: true, hover: lastPt, shape: shapeId };
+    closeLasso(true);
+    if (!quiet) status('Lasso back, waiting. ' + WAIT_HINT);
+  }
+  // Undoing an old-style lasso (an edit of its own, from before lassos waited) opens it again.
+  function reopenLasso(ls) {
+    dropLasso();
+    lasso = { segs: segsOf(ls.pts, ls.sg), redo: [], fromUndo: true, hover: lastPt };
     drawLasso();
     status('Lasso opened again: Ctrl+Z removes its last part, click the start point to close it');
   }
   function cancelLasso() {
+    if (lassoWaiting()) return finishWaiting();
     if (!lassoOpen()) return false;
     dropLasso();
     drawLasso();
@@ -1460,26 +1696,72 @@
   }
   // Ctrl+D: drop every kind of selection, the lasso being drawn included.
   function deselectAll() {
-    var lassoing = cancelLasso(), had = S.sel.length;
+    var waiting = lassoWaiting(), lassoing = cancelLasso(), had = S.sel.length;
     if (had) select(0);
+    if (lassoing && waiting) return;
     if (lassoing || had) status(lassoing ? 'Lasso cancelled' : had > 1 ? 'Deselected ' + had + ' areas' : 'Deselected');
   }
-  // The lassoed pixels become a new area with a colour no other area uses.
-  function finishLasso(pts, sg) {
-    if (pts.length < 6) { status('Add at least three points before closing the lasso'); return false; }
-    var lab = S.labels, seen = new Set(), near = [], count = 0;
-    fillPolygon(pts, function (p) {
-      count++;
-      var M = lab[p];
-      if (!seen.has(M)) { seen.add(M); near.push(S.colors[M]); }
-    });
-    if (!count) { status('That lasso holds no whole pixel'); return false; }
-    var c = freshColor(S.colors, near);
-    commit(function (ed) { ed.lassos.push({ pts: pts, at: ed.merges.length, c: c, sg: sg }); }, false);
-    lockLasso(pts, c);
-    var L = S.sel[0], r = L && S.regions[S.regionByLabel[L]];
+
+  /* The three fills of a waiting lasso. Each is one undo step and locks its result. */
+  // Left-click: the whole lasso becomes a new area with a colour no other area uses.
+  function fillLassoAll() {
+    var inP = Uint8Array.from(lasso.inP), lab = S.labels, seen = new Set(), near = [];
+    for (var p = 0; p < S.N; p++) if (inP[p] && !seen.has(lab[p])) { seen.add(lab[p]); near.push(S.colors[lab[p]]); }
+    var cv = carveLocks(inP), c = freshColor(cv.pal, near);
+    var id = addMask(masksBy(function (q) { return inP[q]; }).get(1)), shape = lasso.shape;
+    commit(function (ed) {
+      ed.locks = ed.locks.filter(function (lk) { return cv.gone.indexOf(lk.id) < 0; }).concat(cv.repl);
+      ed.locks.push({ id: id, c: c, fx: 1, lz: shape, whole: 1 });
+    }, false);
+    lassoClosedAt = Date.now();
+    dropLasso(); updateUndoButtons();
+    selectLocks([id]);
+    var r = S.sel[0] && S.regions[S.regionByLabel[S.sel[0]]];
     status('New area ' + hex(c) + (r ? ' · ' + fmt(r.area) + ' px²' : '') + ', locked');
-    return true;
+  }
+  // Right-click: the part of the lasso over one area becomes a new area.
+  function fillLassoPart(p) {
+    var pc = lassoPieceAt(p); if (!pc) return;
+    var st = lasso.stamp, mark = new Uint8Array(S.N);
+    for (var q = 0; q < S.N; q++) if (st[q] === pc.id) mark[q] = 1;
+    var cv = carveLocks(mark), c = freshColor(cv.pal, [S.colors[pc.L]]);
+    var id = addMask(masksBy(function (i) { return mark[i]; }).get(1)), shape = lasso.shape;
+    commit(function (ed) {
+      ed.locks = ed.locks.filter(function (lk) { return cv.gone.indexOf(lk.id) < 0; }).concat(cv.repl);
+      ed.locks.push({ id: id, c: c, fx: 1, lz: shape });
+    }, false);
+    lasso.hp = null; drawLasso(); updateUndoButtons();
+    selectLocks([id]);
+    status('New area ' + hex(c) + ' · ' + fmt(pc.n) + ' px², locked. Right-click another part, or Enter / Esc when done.');
+  }
+  // Right-drag from area A: the parts of the lasso over the other areas dragged across join A.
+  function extendInLasso(d) {
+    if (!d.pieces.length) { status('Right-drag from an area across other parts of the lasso to extend it over them'); drawLasso(); return; }
+    var A = d.A, st = lasso.stamp, ids = new Set(d.pieces.map(function (pc) { return pc.id; })), mark = new Uint8Array(S.N), lab = S.labels;
+    for (var q = 0; q < S.N; q++) if (ids.has(st[q])) mark[q] = 1;
+    var idA = lockIdOf(A), cv = carveLocks(mark, idA), c = S.colors[A] >>> 0, nmA = nameOfLabel(A);
+    var id = addMask(masksBy(function (i) { return mark[i] || lab[i] === A ? 1 : 0; }).get(1)), shape = lasso.shape;
+    commit(function (ed) {
+      ed.locks = ed.locks.filter(function (lk) { return cv.gone.indexOf(lk.id) < 0 && lk.id !== idA; }).concat(cv.repl);
+      var e = { id: id, c: c, fx: 1, lz: shape };
+      if (nmA) e.n = nmA;
+      ed.locks.push(e);
+    }, false);
+    lasso.hp = null; drawLasso(); updateUndoButtons();
+    selectLocks([id]);
+    status('Extended ' + hex(c) + ' over ' + (d.pieces.length === 1 ? 'one part' : d.pieces.length + ' parts') + ' of the lasso, locked. Carry on, or Enter / Esc when done.');
+  }
+  function lassoDragSample(p) {
+    var d = drag, a = d.last, n = Math.max(1, Math.ceil(Math.hypot(p[0] - a[0], p[1] - a[1])));
+    for (var k = 1; k <= n; k++) {
+      var s = [a[0] + (p[0] - a[0]) * k / n, a[1] + (p[1] - a[1]) * k / n];
+      if (!insideLasso(s)) continue;
+      var i = Math.floor(s[1]) * S.w + Math.floor(s[0]), L = S.labels[i];
+      if (L === d.A || d.ids.has(lasso.stamp[i])) continue;
+      var pc = lassoPieceAt(s);
+      if (pc) { d.pieces.push(pc); d.ids.add(pc.id); }
+    }
+    d.last = p; d.path.push(p);
   }
   function selectNewLasso() {
     var L = S.lassoLabels[S.lassoLabels.length - 1];
@@ -1509,7 +1791,8 @@
     if (!L) { $('#hoverOut').innerHTML = ''; return; }
     var r = S.regions[S.regionByLabel[L]];
     if (!r) return;
-    $('#hoverOut').innerHTML = '<i style="background:' + hex(r.color) + '"></i>' + hex(r.color) + ' · ' + fmt(r.area) + ' px²';
+    var nm = isLockLabel(L) ? nameOfLabel(L) : '';
+    $('#hoverOut').innerHTML = '<i style="background:' + hex(r.color) + '"></i>' + (nm ? '<b>' + esc(nm) + '</b> ' : '') + hex(r.color) + ' · ' + fmt(r.area) + ' px²';
   }
 
   /* ------------------------------------------------------------------ */
@@ -1532,7 +1815,10 @@
     else applyMerges();
   }
   function undo() {
+    if (drag && /^lasso/.test(drag.mode)) return;
     if (lassoOpen()) { lassoUndoStep(); return; }
+    // a closed lasso with nothing filled yet opens again, to carry on drawing
+    if (lassoWaiting() && !lassoHasFills()) { openLassoAgain(); return; }
     if (!S.undo.length) return;
     dropLasso();
     S.pendingRelock = null;
@@ -1541,36 +1827,47 @@
     S.edits = fullEdits(JSON.parse(S.undo.pop()));
     markDirty();
     afterEditChange(inputsKey(S.edits) !== before);
-    // undoing a closed lasso opens it again, so its parts can be taken back one by one
-    if (was.lassos.length === S.edits.lassos.length + 1) reopenLasso(was.lassos[was.lassos.length - 1]);
+    var a = lassoActionIn(S.edits, was);
+    // undoing a lasso fill brings its lasso back, waiting for another fill
+    if (a && S.shapes.has(a.lz)) waitLassoFromShape(a.lz);
+    // undoing a closed lasso (projects from before lassos waited) opens it again
+    else if (was.lassos.length === S.edits.lassos.length + 1) reopenLasso(was.lassos[was.lassos.length - 1]);
     updateUndoButtons();
   }
   function redo() {
-    if (lasso && lasso.redo.length) {
-      if (drag && drag.mode === 'lasso') return;
-      lasso.segs.push(lasso.redo.pop());
-      drawLasso(); updateUndoButtons();
-      status('Put back a part of the lasso');
-      return;
-    }
-    // with a lasso open, redo only closes it again when it is the one an undo just reopened
-    var reclose = lassoOpen() && lasso.fromUndo;
-    if (lassoOpen() && !reclose) return;
+    if (drag && /^lasso/.test(drag.mode)) return;
+    var oldReopen = false;
+    if (lassoOpen()) {
+      if (lasso.redo.length) {
+        lasso.segs.push(lasso.redo.pop());
+        drawLasso(); updateUndoButtons();
+        status('Put back a part of the lasso');
+        return;
+      }
+      if (lasso.reclose) { closeLasso(true); updateUndoButtons(); return; }
+      // with a lasso open, redo only closes it again when it is the one an undo just reopened
+      if (!lasso.fromUndo) return;
+      oldReopen = true;
+    } else if (lassoWaiting() && !lasso.fromUndo) return;
     if (!S.redo.length) return;
     dropLasso();
     S.pendingRelock = null;
-    var before = inputsKey(S.edits);
+    var prev = S.edits, before = inputsKey(S.edits);
     S.undo.push(JSON.stringify(S.edits));
     S.edits = fullEdits(JSON.parse(S.redo.pop()));
     markDirty();
     afterEditChange(inputsKey(S.edits) !== before);
-    if (reclose) selectNewLasso();
+    var a = lassoActionIn(prev, S.edits);
+    if (a && !a.whole && S.shapes.has(a.lz)) waitLassoFromShape(a.lz, true);
+    if (a) { selectLocks([a.id]); status('Redid the lasso fill ' + hex(a.c >>> 0) + (lassoWaiting() ? '; the lasso is waiting for the next fill' : '')); }
+    else if (oldReopen) selectNewLasso();
     updateUndoButtons();
   }
   function updateUndoButtons() {
-    var open = lassoOpen();
-    $('#btnUndo').disabled = !open && !S.undo.length;
-    $('#btnRedo').disabled = !(lasso && lasso.redo.length) && (open ? !(lasso.fromUndo && S.redo.length) : !S.redo.length);
+    var open = lassoOpen(), waiting = lassoWaiting();
+    $('#btnUndo').disabled = !open && !waiting && !S.undo.length;
+    $('#btnRedo').disabled = open ? !(lasso.redo.length || lasso.reclose || (lasso.fromUndo && S.redo.length))
+      : waiting ? !(lasso.fromUndo && S.redo.length) : !S.redo.length;
   }
   $('#btnUndo').addEventListener('click', undo);
   $('#btnRedo').addEventListener('click', redo);
@@ -1753,6 +2050,7 @@
       edits: JSON.parse(JSON.stringify(S.edits)),
       undo: S.undo.slice(), redo: S.redo.slice(),
       masks: usedMasks(),
+      shapes: usedShapes(),
       view: { z: S.view.z, tx: S.view.tx, ty: S.view.ty },
       viewMode: S.viewMode,
       inkOpacity: +$('#inkOpacity').value,
@@ -1771,6 +2069,12 @@
     S.edits.locks.forEach(function (lk) { ids.add(lk.id); });
     S.undo.concat(S.redo).forEach(function (str) { re.lastIndex = 0; while ((m = re.exec(str))) ids.add(m[1]); });
     ids.forEach(function (id) { if (S.masks.has(id)) out[id] = S.masks.get(id); });
+    return out;
+  }
+  function usedShapes() {
+    var ids = new Set(), out = {}, re = /"lz":"(z[0-9a-z]+)"/g, m;
+    [JSON.stringify(S.edits)].concat(S.undo, S.redo).forEach(function (str) { re.lastIndex = 0; while ((m = re.exec(str))) ids.add(m[1]); });
+    ids.forEach(function (id) { if (S.shapes.has(id)) out[id] = S.shapes.get(id); });
     return out;
   }
   function projectBlob(P) {
@@ -1805,6 +2109,7 @@
     P.redo = Array.isArray(P.redo) ? P.redo : [];
     P.params = P.params || {};
     P.masks = P.masks || {};
+    P.shapes = P.shapes && typeof P.shapes === 'object' ? P.shapes : {};
     P.name = P.name || String(P.image.name || 'page').replace(/\.[^.]+$/, '');
     return P;
   }
@@ -1985,9 +2290,11 @@
     else if (k === '1') { var r = vp.getBoundingClientRect(); zoomAt(1 / S.view.z, r.width / 2, r.height / 2); }
     else if (k === 'escape') { if (!cancelLasso()) deselectAll(); }
     else if (k === 'enter' && lassoOpen()) { e.preventDefault(); closeLasso(); }
+    else if (k === 'enter' && lassoWaiting()) { e.preventDefault(); finishWaiting(); }
     else if (k === 'enter' && S.sel.length >= 2) { e.preventDefault(); mergeSelected(); }
     else if (k === 'i') { S.viewMode = S.viewMode === 'both' ? 'flat' : 'both'; applyViewMode(); }
     else if (k === 'k') toggleLock();
+    else if (k === 'f2' || k === 'n') { e.preventDefault(); focusName(); }
   });
   window.addEventListener('keyup', function (e) { if (e.key === ' ') { spaceDown = false; setTool(S.tool); } });
 

@@ -1,0 +1,157 @@
+# Flater
+
+Flater turns a page of comic ink into a flat: an image where every enclosed shape is filled with its own solid colour, for magic-wand selection in a paint program. These are the words we use for it.
+
+## The page
+
+**Ink**:
+The line art the user opens, any size, black lines on white.
+_Avoid_: Line art file, source, input
+
+**Clean ink**:
+The ink reduced to pure black and pure white at the current threshold, with no grey.
+_Avoid_: Binarised ink, B/W ink
+
+**Paper**:
+Every pixel of the ink that is not ink, the white the areas are made of.
+_Avoid_: Background, blank
+
+**Solid black**:
+A large block of ink, thicker than the "Solid blacks thicker than" setting, that gets an area of its own.
+_Avoid_: Fill, spot black
+
+**Gap**:
+A break in an outline, where two shapes that should be separate touch through the paper.
+_Avoid_: Leak, hole
+
+## The flat
+
+**Flat**:
+The finished image: the same pixel size as the ink, one solid colour per area, no anti-aliasing and no unfilled pixel.
+_Avoid_: Colour map, fill layer, flats (for the image)
+
+**Area**:
+One shape in the flat, every pixel of it in the same colour; its border runs down the middle of the ink lines. An area can be in several separate pieces (islands).
+_Avoid_: Region, selection, segment, blob
+
+**Colour**:
+The one colour that belongs to an area; no two areas share a colour, so a colour names its area.
+_Avoid_: Flat colour, label
+
+**Island**:
+One of the separate, unconnected pieces of an area that has more than one, such as two areas merged across a gap.
+_Avoid_: Loose area, fragment, piece
+
+**Speck**:
+A tiny area left by texture, hatching or debris, smaller than Smallest area, which joins a neighbour.
+_Avoid_: Noise, crumb
+
+**Colour list**:
+The right-hand panel listing every colour, Locked first, then Generated; clicking one highlights its area.
+_Avoid_: Palette, swatches, layer list
+
+## Making the flat
+
+**Flatting**:
+Working out the areas from the ink and the settings; it happens on Generate flats, and on any setting change while Auto is on.
+_Avoid_: Segmentation, recalculation, regenerating
+
+**Generated area**:
+An area as flatting made it, not locked; the next flatting can change it.
+_Avoid_: Auto area, unlocked colour
+
+**Settings**:
+The sliders that steer flatting: Ink threshold, Close gaps up to, Smallest area, Solid blacks thicker than, Ignore lines up to, and Join areas that only meet across open paper.
+_Avoid_: Parameters, params
+
+## Fixing by hand
+
+**Selection**:
+The areas currently picked (one, or several with Shift), shown with marching ants round them.
+_Avoid_: Using "selection" to mean a single area
+
+**Merge**:
+Turning the selected areas, or the areas a Merge-tool drag crosses, into one area with the first one's colour.
+_Avoid_: Combine, join (join is what a speck does)
+
+**Gap line**:
+A line the user draws over a gap so flatting treats it as ink; it is a guide and is never exported.
+_Avoid_: Barrier, guide stroke, wall
+
+**Seed**:
+A point the user places inside a small shape that a neighbour swallowed, so it gets an area of its own.
+_Avoid_: Marker, pin
+
+**Eraser**:
+The tool that removes gap lines and seeds.
+_Avoid_: Using "erase" to mean removing an area
+
+## The lasso
+
+**Lasso**:
+A shape the user outlines, with clicks for straight lines and drags for freehand strokes, to make new areas.
+_Avoid_: Polygon, freehand selection
+
+**Open lasso**:
+A lasso still being drawn: its path waits between clicks and strokes until it is closed at its start point.
+_Avoid_: Active lasso, drawing lasso
+
+**Waiting lasso**:
+A closed lasso that crosses several areas and has not been finished, so it waits for fills.
+_Avoid_: Pending lasso, closed selection
+
+**Part**:
+Where a waiting lasso overlaps one area, taken as one connected piece; the lasso crossing the same area twice makes two parts.
+_Avoid_: Intersection, overlap, section
+
+**Fill**:
+Something done to a waiting lasso: fill all (left-click), fill a part (right-click) or extend (right-drag).
+_Avoid_: Paint, apply
+
+**Extend**:
+A fill that grows the area where a right-drag starts over the parts the drag crosses, keeping its colour.
+_Avoid_: Spread, flood, merge (inside the lasso)
+
+## Locking
+
+**Locked area**:
+An area whose exact shape and colour are kept: flatting, settings and reopening the project never change it.
+_Avoid_: Finalised area, frozen area, saved selection
+
+**Lock**:
+Making areas locked, by hand (K or the Lock button) or by itself on a merge or a lasso fill.
+_Avoid_: Freeze, finalise, pin
+
+**Name**:
+An optional label the user gives a locked area, such as "Sky"; generated areas have none.
+_Avoid_: Title, tag, label
+
+**Auto-lock**:
+The lock a merge or a lasso fill makes without being asked.
+_Avoid_: Implicit lock
+
+**Unlock**:
+Turning a locked area back into generated areas, dropping the merges and lassos that made it.
+_Avoid_: Release, unfreeze
+
+**Re-flat**:
+Working a locked area out again from flatting after a gap line, seed or eraser stroke inside it, then locking the pieces again.
+_Avoid_: Relock (for the whole process), regenerate
+
+**Lasso-made area**:
+A locked area made or grown by a lasso fill, or merged with one; a gap line never re-flats it.
+_Avoid_: Fixed area, manual area
+
+## Saving
+
+**Project**:
+A `.flater` file holding the ink, the settings, every hand fix and lock, the undo history and a snapshot of the flat, so it reopens exactly as saved.
+_Avoid_: Save file, document, session
+
+**Snapshot**:
+The flat as it was when the project was saved, so reopening needs no flatting.
+_Avoid_: Cache, preview
+
+**Undo step**:
+One thing Ctrl+Z takes back: a click or stroke of an open lasso, a fill, a merge, the lock after a merge, a gap line, and so on.
+_Avoid_: History entry, action
