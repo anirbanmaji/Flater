@@ -105,7 +105,7 @@ A piece of a lasso selection that does not touch the rest, such as one added wit
 _Avoid_: Island (that is a piece of an area)
 
 **Lasso mode**:
-What a lasso does to the selection when it closes, set by the keys held at its first click: new (none), add (Shift), subtract (Ctrl) or intersect (Ctrl+Shift).
+What a lasso does to the selection when it closes: new, add, subtract or intersect. It is chosen in the mode bar, or by the keys held at the lasso's first click (none, Shift, Ctrl, Ctrl+Shift), which win over the bar.
 _Avoid_: Boolean, operation
 
 **Part**:

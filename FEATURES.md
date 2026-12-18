@@ -36,7 +36,7 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 - **Highlighting:** click an area on the page, or a colour in the list, to highlight where that colour is used. Double-click a colour to zoom to its area.
 - **Selection:** Shift-click more areas on the page or in the list to select several. Marching ants go round the whole selection. The selection bar shows the count, the total size and the buttons that apply.
 - **Status bar:** pointing at an area shows its colour, its size and (for a named locked area) its name.
-- **Views:** Flat + original ink, Flat, Clean ink and Original. Ink opacity sets how strongly the ink shows over the flat. Keys: A Flat + original ink, S Flat, C Clean ink, O Original. The status bar names the view.
+- **Views:** Flat + original ink, Flat, Clean ink and Original. Ink opacity sets how strongly the ink shows over the flat. Keys: A Flat + original ink, F Flat, C Clean ink, O Original. The status bar names the view.
   - **Tap** a view key to switch to that view.
   - **Hold** it (300 ms or longer) to see that view only while the key is down. Letting go brings back the view you had; while you hold, its button has a dashed outline. Tools, a lasso being drawn and a waiting selection carry on as they were, so you can hold C in the middle of a lasso to see the flat without ink.
 - **Guides:** gap lines and seeds can be hidden with **Show gap lines and seeds**.
@@ -49,11 +49,11 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 | Merge | M | Drag across areas that should be one colour. The result is locked. |
 | Gap line | B | Draw over a break in an outline. Areas re-split along the line. Gap lines are guides only and are never exported. |
 | Erase | E | Remove gap lines and seeds. |
-| Seed | W | Click inside a small area that was swallowed by a neighbour to give it its own colour. |
+| Seed | S | Click inside a small area that was swallowed by a neighbour to give it its own colour. |
 | Lasso | L | Outline any shape to make new areas (see [The lasso](#the-lasso)). |
 
 - **Brush size:** the Brush size slider, or `[` and `]`, sets the width of gap lines and the eraser. The slider shows only with Gap line or Erase chosen.
-- **Tool help:** each tool has a ? in its bottom-right corner. Clicking it opens that tool's help in a popup attached to it. A click elsewhere, Esc, or the ? again closes it. The Flatting sliders have the same ? right after their names.
+- **Tool help:** each tool has a ? in its bottom-right corner. Clicking it opens that tool's help in a popup attached to it. A click elsewhere, Esc, or the ? again closes it. The Ink threshold and Flatting sliders have the same ? right after their names.
 - **Merges survive changes:** merges are remembered by position, so they survive when you change settings or add gap lines.
 - **Cursors:** each tool has its own cursor on the page.
   - Merge: a crosshair with two circles.
@@ -78,7 +78,12 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 
 A closed lasso never fills by itself, even inside one area. It becomes the selection (marching ants all round) and waits for a fill.
 
-The keys you hold at the **first click** of a lasso decide what it does. You can let go of them straight after that click.
+Each lasso has a mode that decides what it does when it closes. Pick the mode in one of two ways:
+
+- **Mode bar:** with the Lasso tool, a bar under the tools has New, Add, Subtract and Intersect, each with its key. The mode you click stays until you click another. If you click a mode while drawing a lasso, that lasso takes the new mode when it closes.
+- **Keys at the first click:** hold Shift, Ctrl or Ctrl+Shift at the first click of a lasso. You can let go straight after that click. Keys win over the bar for that lasso.
+
+The bar always lights the mode the next lasso will use: it follows the keys while you hold them, and shows the mode of a lasso being drawn.
 
 | Keys at the first click | Mode | When the lasso closes |
 |---|---|---|
@@ -88,10 +93,10 @@ The keys you hold at the **first click** of a lasso decide what it does. You can
 | Ctrl+Shift | Intersect | Only where it overlaps the selection stays selected. |
 
 - **What counts as the selection:** a lasso selection, or the areas selected with Pick or Shift-click (whole areas). Once a mode lasso changes selected areas, the result is a lasso selection: Merge, Lock and Name work only on whole selected areas, so finish a lasso selection with a fill.
-- **Nothing selected:** Shift works like a plain lasso. Ctrl and Ctrl+Shift do not start, and the status bar says why.
+- **Nothing selected:** Add works like New. Subtract and Intersect do not start, and the status bar says why.
 - **Nothing left:** when a subtract or intersect leaves nothing, the selection is dropped and the status bar says so. Ctrl+Z brings it back.
-- **Cursor:** with the Lasso tool, holding Shift, Ctrl or Ctrl+Shift shows the lasso with +, − or ×. A lasso being drawn keeps its sign. Over a selection with no keys held, the cursor is a paint bucket, because a click there fills. Ctrl or Ctrl+Shift with nothing selected shows a "not allowed" cursor.
-- **Inside the selection, without keys,** a click fills (see below). To draw a new lasso that starts there, hold a key at the first click.
+- **Cursor:** the lasso shows +, − or × for Add, Subtract and Intersect, from the bar or the keys held. A lasso being drawn keeps its sign. In New mode the cursor is a paint bucket over a selection, because a click there fills. Subtract or Intersect with nothing selected shows a "not allowed" cursor.
+- **Inside the selection:** in New mode with no keys held, a click fills (see below). In any other mode, or with a key held, a click there starts a lasso. Right-click fills work in every mode.
 
 ### Filling
 
@@ -167,13 +172,13 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
 
 | Key | Does |
 |---|---|
-| V, M, B, E, W, L | Pick, Merge, Gap line, Erase, Seed, Lasso |
+| V, M, B, E, S, L | Pick, Merge, Gap line, Erase, Seed, Lasso |
 | Space-drag or middle-drag | Pan |
 | Scroll / Shift + scroll | Scroll up and down / sideways |
 | Ctrl + scroll, or pinch | Zoom |
-| F / 1 | Fit the page / 100% |
+| 0 / 1 | Fit the page / 100% |
 | `[` / `]` | Smaller / bigger brush |
-| A / S / C / O | View: Flat + original ink / Flat / Clean ink / Original. Hold for a temporary view |
+| A / F / C / O | View: Flat + original ink / Flat / Clean ink / Original. Hold for a temporary view |
 | Esc or Ctrl+D | Clear the selection; Ctrl+D also drops a lasso being drawn |
 | Shift / Ctrl / Ctrl+Shift at a lasso's first click | Add to / subtract from / intersect with the selection |
 | Enter or Ctrl+E | Merge the selected areas (Enter also closes or finishes a lasso) |

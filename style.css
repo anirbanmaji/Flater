@@ -59,6 +59,15 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 .tool.on { background: var(--accent-2); border-color: var(--accent); color: #fff; }
 /* each tool has a "?" in its bottom-right corner that opens its help */
 .tool-cell { position: relative; display: grid; }
+/* lasso modes, shown with the Lasso tool */
+.lasso-modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: -4px 0 12px; }
+.lasso-modes[hidden] { display: none; }
+.lasso-modes button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 0 4px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: inherit; font-size: 11px; cursor: pointer; white-space: nowrap; }
+.lasso-modes button:hover { border-color: #4a4e56; }
+.lasso-modes button b { font-size: 13px; line-height: 15px; }
+.lasso-modes button small { font-size: 9.5px; color: var(--muted); }
+.lasso-modes button.on { background: var(--accent-2); border-color: var(--accent); color: #fff; }
+.lasso-modes button.on small { color: rgba(255,255,255,.8); }
 .tool-help, .param-help { width: 13px; height: 13px; padding: 0; border-radius: 50%; border: 1px solid currentColor; background: transparent; color: var(--muted); font: 600 8.5px/11px system-ui, sans-serif; text-align: center; cursor: pointer; opacity: .75; }
 .tool-help:hover, .tool-help[aria-expanded="true"], .param-help:hover, .param-help[aria-expanded="true"] { opacity: 1; color: var(--text); }
 .tool-help { position: absolute; right: 2px; bottom: 2px; }
@@ -67,6 +76,7 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 .param .row > span:last-child { white-space: nowrap; }
 .param-help { display: inline-block; margin-left: 5px; vertical-align: 1px; }
 .nowrap { white-space: nowrap; }
+.auto-link { margin-right: 8px; font-size: 12px; }
 .tool.on + .tool-help { color: #fff; }
 .help-pop { position: fixed; z-index: 20; width: 260px; padding: 10px 12px; background: #2b2e34; border: 1px solid #4a4e56; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.45); color: var(--text); font-size: 12px; line-height: 1.45; }
 .help-pop[hidden] { display: none; }

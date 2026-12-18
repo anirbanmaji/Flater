@@ -1193,7 +1193,7 @@
     barrier: 'Draw over a break in an outline. Areas re-split along the line. The line is a guide only; it is not exported.',
     erase: 'Drag over gap lines or seeds to remove them.',
     seed: 'Click inside an area that got swallowed by its neighbour to give it its own colour. Use with a gap line if it leaks.',
-    lasso: 'Click to add straight lines; hold and drag to draw freehand. Click the start point when it lights up (or press Enter, or double-click) to close it: it becomes the selection. Hold Shift (add), Ctrl (subtract) or Ctrl+Shift (intersect) at the first click to change the selection instead; selected areas count too. Then left-click inside to fill it all with a new colour, right-click a part to fill just that part, right-drag from an area to extend it, or Shift+right-drag to make the parts you cross one new area. Enter or Esc when done; Ctrl+Z steps back.'
+    lasso: 'Click to add straight lines; hold and drag to draw freehand. Click the start point when it lights up (or press Enter, or double-click) to close it: it becomes the selection. To add to, subtract from or intersect with the selection instead, pick the mode in the bar under the tools, or hold Shift, Ctrl or Ctrl+Shift at the first click; selected areas count too. Then left-click inside to fill it all with a new colour, right-click a part to fill just that part, right-drag from an area to extend it, or Shift+right-drag to make the parts you cross one new area. Enter or Esc when done; Ctrl+Z steps back.'
   };
   /* Canvas cursors: a crosshair (or, for the brush tools, a small centre mark inside the brush ring)
      with a badge for the tool, so every tool looks different on the page. */
@@ -1234,14 +1234,14 @@
     if (t === 'pick') return 'default';
     if (t === 'lasso') {
       if (lassoOpen()) return lasso.hot ? 'pointer' : lasso.mode === 'new' ? CUR.lasso : CUR['lasso_' + lasso.mode];
-      var mode = mods.ctrl ? (mods.shift ? 'and' : 'sub') : mods.shift ? 'add' : 'new';
+      var mode = heldMode() || lassoMode;
       if (mode === 'new') return insideBase(hoverPt) ? CUR.fill : CUR.lasso;
       if ((mode === 'sub' || mode === 'and') && !hasBase()) return 'not-allowed';
       return CUR['lasso_' + mode];
     }
     return CUR[t] || 'crosshair';
   }
-  function setCursor() { vp.style.cursor = toolCursor(); }
+  function setCursor() { vp.style.cursor = toolCursor(); updateModeBar(); }
   function setTool(t) {
     var dropped = '';
     if (t !== 'lasso' && (lassoOpen() || region)) {
@@ -1279,8 +1279,8 @@
     helpButton(q, function () { return toolName(t) + ' (' + b.querySelector('b').textContent + ')'; }, function () { return TOOL_HINTS[t]; });
     cell.appendChild(q);
   });
-  // The Flatting sliders: the help line under each slider moves into a "?" right after its name.
-  $$('#p_gap, #p_minRegion, #p_solid, #p_thin').forEach(function (inp) {
+  // The sliders: the help line under each slider moves into a "?" right after its name.
+  $$('#p_threshold, #p_gap, #p_minRegion, #p_solid, #p_thin').forEach(function (inp) {
     var param = inp.closest('.param'), label = param.querySelector('.row label'), hint = param.querySelector('.hint');
     var name = label.textContent.trim(), text = hint.textContent;
     hint.remove();
@@ -1562,6 +1562,43 @@
   var LASSO_TAP = 4;       // a press that moves less than this many screen px is a click
   var lassoClosedAt = 0;
   var MODE_NAME = { 'new': 'Lasso', add: 'Add lasso', sub: 'Subtract lasso', and: 'Intersect lasso' };
+  /* The mode bar under the tools (Lasso tool only) picks the mode lassos start in. It stays until
+     changed. Keys held at a lasso's first click win over it. The bar always lights the mode the next
+     lasso will use, or the mode of the lasso being drawn, so it follows the keys as they are held. */
+  var lassoMode = 'new';
+  var MODE_HELP = {
+    'new': 'Lasso mode: New. A lasso becomes the selection; a click inside the selection fills it.',
+    add: 'Lasso mode: Add. Every lasso adds to the selection, as if Shift were held.',
+    sub: 'Lasso mode: Subtract. Every lasso cuts from the selection, as if Ctrl were held.',
+    and: 'Lasso mode: Intersect. Every lasso keeps only its overlap with the selection, as if Ctrl+Shift were held.'
+  };
+  function heldMode() { return mods.ctrl ? (mods.shift ? 'and' : 'sub') : mods.shift ? 'add' : null; }
+  function updateModeBar() {
+    var bar = $('#lassoModes'), m = lassoOpen() ? lasso.mode : heldMode() || lassoMode;
+    bar.hidden = S.tool !== 'lasso';
+    $$('#lassoModes button').forEach(function (b) {
+      var on = b.dataset.mode === m;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+  }
+  function setLassoMode(m) {
+    if (lassoOpen()) {
+      // the lasso being drawn takes the new mode when it closes
+      if ((m === 'sub' || m === 'and') && !hasBase()) { status(m === 'sub' ? 'Nothing selected to subtract from' : 'Nothing selected to intersect with'); return; }
+      lasso.mode = m;
+      lassoMode = m;
+      drawLasso();
+      status('This lasso is now: ' + MODE_NAME[m] + '. ' + MODE_HELP[m]);
+      return;
+    }
+    lassoMode = m;
+    setCursor();
+    status(MODE_HELP[m] + (m === 'new' ? '' : ' Choose New to fill the selection with a click; right-click fills work in every mode.'));
+  }
+  $$('#lassoModes button').forEach(function (b) {
+    b.addEventListener('click', function () { setLassoMode(b.dataset.mode); b.blur(); });
+  });
   function modeOf(e) {
     var c = e.ctrlKey || e.metaKey;
     return c ? (e.shiftKey ? 'and' : 'sub') : e.shiftKey ? 'add' : 'new';
@@ -1785,7 +1822,8 @@
       return;
     }
     var mode = modeOf(e);
-    // without a key, a click inside the selection fills it; only a key starts a lasso there
+    if (mode === 'new') mode = lassoMode;   // no key held: the mode chosen in the bar
+    // in New mode a click inside the selection fills it; a key or another mode starts a lasso there
     if (mode === 'new' && insideBase(p)) { drag = { mode: 'lassoL', sx: e.clientX, sy: e.clientY, tx: S.view.tx, ty: S.view.ty, moved: false }; return; }
     if ((mode === 'sub' || mode === 'and') && !hasBase()) {
       status('Nothing selected to ' + (mode === 'sub' ? 'subtract from' : 'intersect with') + ': select areas or draw a lasso first');
@@ -2511,14 +2549,14 @@
     if (mod && k === 'e') { e.preventDefault(); mergeSelected(); return; }
     if (mod) return;
     if (k === ' ') { spaceDown = true; vp.style.cursor = 'grab'; e.preventDefault(); return; }
-    var tools = { v: 'pick', m: 'merge', b: 'barrier', e: 'erase', w: 'seed', l: 'lasso' };
+    var tools = { v: 'pick', m: 'merge', b: 'barrier', e: 'erase', s: 'seed', l: 'lasso' };
     if (tools[k]) { setTool(tools[k]); return; }
-    // views: A all (flat + original ink), S flat, C clean ink, O original
-    var views = { a: 'both', s: 'flat', c: 'ink', o: 'orig' };
+    // views: A all (flat + original ink), F flat, C clean ink, O original
+    var views = { a: 'both', f: 'flat', c: 'ink', o: 'orig' };
     if (views[k] && !e.altKey) { viewKeyDown(e, views[k]); return; }
     if (k === '[') setBrush(S.brush - 1);
     else if (k === ']') setBrush(S.brush + 1);
-    else if (k === 'f') fit();
+    else if (k === '0') fit();
     else if (k === '1') { var r = vp.getBoundingClientRect(); zoomAt(1 / S.view.z, r.width / 2, r.height / 2); }
     else if (k === 'escape') { if (!closeHelp() && !cancelLasso()) deselectAll(); }
     else if (k === 'enter' && lassoOpen()) { e.preventDefault(); closeLasso(); }
