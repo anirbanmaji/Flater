@@ -78,6 +78,18 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 .nowrap { white-space: nowrap; }
 .auto-link { margin-right: 8px; font-size: 12px; }
 .tool.on + .tool-help { color: #fff; }
+/* the floating panel for the selection; drag it by its top line */
+.sel-widget { position: fixed; z-index: 15; background: #2b2e34; border: 1px solid #4a4e56; border-radius: 7px; box-shadow: 0 6px 18px rgba(0,0,0,.45); font-size: 12px; user-select: none; white-space: nowrap; }
+.sel-widget[hidden] { display: none; }
+.selw-head { display: flex; align-items: center; gap: 6px; padding: 3px 8px 2px 5px; cursor: move; touch-action: none; }
+.sel-widget.dragging .selw-head { cursor: grabbing; }
+.selw-grip { color: var(--muted); letter-spacing: -3px; font-size: 12px; line-height: 1; }
+.selw-head b { font-weight: 600; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.selw-info { color: var(--muted); font-variant-numeric: tabular-nums; }
+.selw-btns { display: flex; gap: 4px; padding: 0 5px 5px; }
+.selw-btns .btn { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; font-size: 12px; }
+.selw-btns .btn[hidden] { display: none; }
+.selw-btns kbd { font: 10px/14px ui-monospace, Consolas, monospace; padding: 0 3px; border: 1px solid rgba(255,255,255,.25); border-radius: 3px; color: inherit; opacity: .8; }
 .help-pop { position: fixed; z-index: 20; width: 260px; padding: 10px 12px; background: #2b2e34; border: 1px solid #4a4e56; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.45); color: var(--text); font-size: 12px; line-height: 1.45; }
 .help-pop[hidden] { display: none; }
 .help-pop b { display: block; margin-bottom: 4px; font-size: 12px; }

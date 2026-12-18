@@ -134,6 +134,18 @@
     <ul id="palette"></ul>
   </aside>
   <div id="helpPop" class="help-pop" role="dialog" hidden><b id="helpTitle"></b><span id="helpText"></span></div>
+  <div id="selWidget" class="sel-widget" role="toolbar" aria-label="Selection" hidden>
+    <div class="selw-head" id="selWHead" title="Drag to move">
+      <span class="selw-grip" aria-hidden="true">&#8942;&#8942;</span>
+      <b id="selWCount"></b><span class="selw-info" id="selWInfo"></span>
+    </div>
+    <div class="selw-btns">
+      <button type="button" id="selWMerge" class="btn primary" title="Make the selected areas one colour, the first one picked, and lock it">Merge <kbd>Enter</kbd></button>
+      <button type="button" id="selWLock" class="btn" title="Lock the selection, each area with its own colour">Lock <kbd>K</kbd></button>
+      <button type="button" id="selWUnlock" class="btn" title="Unlock the selection: it goes back to the generated colours">Unlock <kbd>K</kbd></button>
+      <button type="button" id="selWClose" class="btn" title="Deselect">Deselect <kbd>Ctrl+D</kbd></button>
+    </div>
+  </div>
 </main>
 
 <footer id="statusbar">

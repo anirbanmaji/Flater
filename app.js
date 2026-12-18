@@ -1022,7 +1022,69 @@
     hp = null;
     $$('#palette li.sel').forEach(function (li) { li.classList.remove('sel'); });
     S.sel.forEach(function (L) { var li = $('#palette li[data-l="' + L + '"]'); if (li) li.classList.add('sel'); });
+    updateSelWidget();
   }
+
+  /* The selection panel: floats over the page while areas are selected, with the selection's size,
+     Merge (two or more), Lock or Unlock, Deselect, and their keys. Drag it by its top line; it stays
+     inside the page area, and its place is remembered in this browser. */
+  var SELW_KEY = 'flater.selWidget';
+  var selWPos = (function () { try { var p = JSON.parse(localStorage.getItem(SELW_KEY)); return p && isFinite(p.x) && isFinite(p.y) ? p : null; } catch (e) { return null; } })();
+  function updateSelWidget() {
+    var w = $('#selWidget'), n = S.sel.length;
+    if (!n) { w.hidden = true; return; }
+    var area = 0, nLocked = 0;
+    S.sel.forEach(function (L) { var r = S.regions[S.regionByLabel[L]]; if (r) area += r.area; if (isLockLabel(L)) nLocked++; });
+    // one area: its name, or its colour code; several: how many
+    var one = n === 1 ? S.regions[S.regionByLabel[S.sel[0]]] : null;
+    $('#selWCount').textContent = one ? (nameOfLabel(S.sel[0]) || hex(one.color)) : n + ' areas';
+    $('#selWInfo').textContent = fmt(area) + ' px²' + (nLocked ? ' · ' + (n === 1 ? 'locked' : nLocked === n ? 'all locked' : nLocked + ' locked') : '');
+    $('#selWMerge').hidden = n < 2;
+    // the same as K: Lock while any is unlocked, Unlock once all are locked
+    $('#selWLock').hidden = nLocked === n;
+    $('#selWUnlock').hidden = nLocked < n;
+    w.hidden = false;
+    placeSelWidget(selWPos);   // its width changes with what it shows, so keep it inside
+  }
+  // Put the panel at p (px from the page area's top-left corner), kept inside the page area.
+  // Without p it goes to the top-right corner.
+  function placeSelWidget(p) {
+    var w = $('#selWidget'); if (w.hidden) return null;
+    var vr = vp.getBoundingClientRect(), ow = w.offsetWidth, oh = w.offsetHeight;
+    if (!p) p = { x: vr.width - ow - 12, y: 12 };
+    var x = clamp(p.x, 0, Math.max(0, vr.width - ow)), y = clamp(p.y, 0, Math.max(0, vr.height - oh));
+    w.style.left = (vr.left + x) + 'px';
+    w.style.top = (vr.top + y) + 'px';
+    return { x: x, y: y };
+  }
+  (function () {
+    var w = $('#selWidget'), head = $('#selWHead'), d = null;
+    head.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      var r = w.getBoundingClientRect(), vr = vp.getBoundingClientRect();
+      d = { sx: e.clientX, sy: e.clientY, x: r.left - vr.left, y: r.top - vr.top, at: null };
+      head.setPointerCapture(e.pointerId);
+      w.classList.add('dragging');
+      e.preventDefault();
+    });
+    head.addEventListener('pointermove', function (e) {
+      if (d) d.at = placeSelWidget({ x: d.x + e.clientX - d.sx, y: d.y + e.clientY - d.sy });
+    });
+    var end = function () {
+      if (!d) return;
+      if (d.at) { selWPos = d.at; try { localStorage.setItem(SELW_KEY, JSON.stringify(selWPos)); } catch (e) {} }
+      d = null;
+      w.classList.remove('dragging');
+    };
+    head.addEventListener('pointerup', end);
+    head.addEventListener('pointercancel', end);
+    window.addEventListener('resize', function () { placeSelWidget(selWPos); });
+    var act = function (id, fn) { $(id).addEventListener('click', function () { fn(); this.blur(); }); };
+    act('#selWMerge', mergeSelected);
+    act('#selWLock', lockSelected);
+    act('#selWUnlock', unlockSelected);
+    act('#selWClose', deselectAll);
+  })();
   /* Naming: double-click a locked colour in the list, or press F2 with one locked area selected.
      The name is typed in place: Enter or a click elsewhere keeps it, Esc leaves it as it was, and an
      empty box removes the name. */

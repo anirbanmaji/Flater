@@ -35,6 +35,7 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 - **Colour list:** the right panel lists every colour with its size. Locked areas come first, under **Locked**, then the generated ones.
 - **Highlighting:** click an area on the page, or a colour in the list, to highlight where that colour is used. Double-click a colour to zoom to its area.
 - **Selection:** Shift-click more areas on the page or in the list to select several. Marching ants go round the whole selection, and its rows are highlighted in the colour list.
+- **Selection panel:** while areas are selected, a slim panel floats over the page. Its top line shows the area's name or colour code (or how many areas), the total size and how many are locked. Below, in one row, are **Merge** (two or more areas), **Lock** (or **Unlock** once all are locked, like K) and **Deselect**, each with its key inside the button. Drag it by its top bar to move it. It stays inside the page area, and it comes back where you left it, even after a reload (the place is kept in this browser).
 - **Status bar:** pointing at an area shows its colour, its size and (for a named locked area) its name.
 - **Views:** Flat + original ink, Flat, Clean ink and Original. Ink opacity sets how strongly the ink shows over the flat. Keys: A Flat + original ink, F Flat, C Clean ink, O Original. The status bar names the view.
   - **Tap** a view key to switch to that view.
@@ -126,8 +127,8 @@ The rules for a waiting selection:
 
 A locked area keeps its exact shape and colour. Sliders, **Generate flats** and reopening the project never recalculate it, and the generated areas are worked out around it.
 
-- **Lock by hand:** point at a generated colour in the list and click the faint lock that appears next to its code. Or select one area, or Shift-click several, and press K. Each keeps its own colour.
-- **Locked automatically:** merges (Enter, Ctrl+E or the Merge tool) and lasso fills.
+- **Lock by hand:** point at a generated colour in the list and click the faint lock that appears next to its code. Or select one area, or Shift-click several, and press K (or **Lock** in the selection panel). Each keeps its own colour.
+- **Locked automatically:** merges (Enter, Ctrl+E, **Merge** in the selection panel, or the Merge tool) and lasso fills.
   - After a merge, Ctrl+Z first moves the area back to the generated colours, still merged; a second Ctrl+Z undoes the merge.
   - Ctrl+Z after a lasso fill takes the fill back.
 - **Changing a locked area:** merge it with other areas to grow it, or use the lasso to cut a new area out of it or grow it. Only what you change changes: nothing in a locked area is worked out again by itself.

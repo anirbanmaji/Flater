@@ -70,6 +70,10 @@ _Avoid_: Parameters, params
 What is picked to work on, shown with marching ants: either whole areas (one, or several with Shift) or a lasso selection.
 _Avoid_: Using "selection" to mean a single area
 
+**Selection panel**:
+The slim movable panel that floats over the page while areas are selected, with their summary and the Merge, Lock and Deselect buttons.
+_Avoid_: Selection bar, widget, toolbar
+
 **Merge**:
 Turning the selected areas, or the areas a Merge-tool drag crosses, into one area with the first one's colour.
 _Avoid_: Combine, join (join is what a speck does)
