@@ -70,22 +70,21 @@
         <button class="tool" data-tool="merge" title="Merge (M): drag across areas to give them one colour"><b>M</b>Merge</button>
         <button class="tool" data-tool="barrier" title="Gap line (B): draw where an outline is broken; areas split along it"><b>B</b>Gap line</button>
         <button class="tool" data-tool="erase" title="Erase (E): remove gap lines and seeds"><b>E</b>Erase</button>
-        <button class="tool" data-tool="seed" title="Seed (S): click inside an area that was swallowed to give it its own colour"><b>S</b>Seed</button>
-        <button class="tool" data-tool="lasso" title="Lasso (L): click for straight lines, hold and drag to draw; click the start point to close it into a new area with its own colour"><b>L</b>Lasso</button>
+        <button class="tool" data-tool="seed" title="Seed (W): click inside an area that was swallowed to give it its own colour"><b>W</b>Seed</button>
+        <button class="tool" data-tool="lasso" title="Lasso (L): click for straight lines, hold and drag to draw; click the start point to close it into a selection, then click inside to fill it"><b>L</b>Lasso</button>
       </div>
-      <div class="param">
+      <div class="param" id="brushParam" hidden>
         <div class="row"><label for="brush">Brush size</label><span><input type="number" class="num" id="brushNum" min="1" max="60"> px</span></div>
         <input type="range" id="brush" min="1" max="60" step="1">
       </div>
-      <p class="hint tool-hint" id="toolHint"></p>
     </section>
 
     <section>
       <h2>View</h2>
       <div class="seg" role="radiogroup" id="viewMode">
         <button data-view="both" class="on" title="Flat with the original ink on top (A)">Flat + original ink</button>
-        <button data-view="flat" title="Flat only: the colours without ink (C)">Flat</button>
-        <button data-view="ink" title="Cleaned black and white ink (W)">Clean ink</button>
+        <button data-view="flat" title="Flat only: the colours without ink (S)">Flat</button>
+        <button data-view="ink" title="Cleaned black and white ink (C)">Clean ink</button>
         <button data-view="orig" title="The ink page as opened (O)">Original</button>
       </div>
       <div class="param">
@@ -138,6 +137,7 @@
     </div>
     <ul id="palette"></ul>
   </aside>
+  <div id="helpPop" class="help-pop" role="dialog" hidden><b id="helpTitle"></b><span id="helpText"></span></div>
 </main>
 
 <footer id="statusbar">

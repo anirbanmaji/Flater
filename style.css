@@ -53,15 +53,32 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 .gen-row { display: flex; align-items: center; gap: 10px; }
 
 .tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 12px; }
-.tool { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 5px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: inherit; font-size: 11px; cursor: pointer; }
+.tool { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 17px 5px; background: var(--panel-2); white-space: nowrap; border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: inherit; font-size: 11px; cursor: pointer; }
 .tool b { font-size: 13px; }
 .tool:hover { border-color: #4a4e56; }
 .tool.on { background: var(--accent-2); border-color: var(--accent); color: #fff; }
-.tool-hint { min-height: 3em; }
+/* each tool has a "?" in its bottom-right corner that opens its help */
+.tool-cell { position: relative; display: grid; }
+.tool-help, .param-help { width: 13px; height: 13px; padding: 0; border-radius: 50%; border: 1px solid currentColor; background: transparent; color: var(--muted); font: 600 8.5px/11px system-ui, sans-serif; text-align: center; cursor: pointer; opacity: .75; }
+.tool-help:hover, .tool-help[aria-expanded="true"], .param-help:hover, .param-help[aria-expanded="true"] { opacity: 1; color: var(--text); }
+.tool-help { position: absolute; right: 2px; bottom: 2px; }
+/* a slider's "?" sits right after its name */
+.param .lbl { flex: 1 1 auto; min-width: 0; margin-right: 8px; }
+.param .row > span:last-child { white-space: nowrap; }
+.param-help { display: inline-block; margin-left: 5px; vertical-align: 1px; }
+.nowrap { white-space: nowrap; }
+.tool.on + .tool-help { color: #fff; }
+.help-pop { position: fixed; z-index: 20; width: 260px; padding: 10px 12px; background: #2b2e34; border: 1px solid #4a4e56; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.45); color: var(--text); font-size: 12px; line-height: 1.45; }
+.help-pop[hidden] { display: none; }
+.help-pop b { display: block; margin-bottom: 4px; font-size: 12px; }
+.help-pop::before { content: ""; position: absolute; left: var(--arrow, 50%); width: 10px; height: 10px; margin-left: -6px; background: #2b2e34; transform: rotate(45deg); }
+.help-pop.below::before { top: -6px; border-left: 1px solid #4a4e56; border-top: 1px solid #4a4e56; }
+.help-pop.above::before { bottom: -6px; border-right: 1px solid #4a4e56; border-bottom: 1px solid #4a4e56; }
 
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 12px; }
 .seg button { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: var(--radius); padding: 5px 0; font: inherit; cursor: pointer; }
 .seg button.on { background: #3a3e46; border-color: var(--accent); }
+.seg button.back { outline: 1px dashed var(--muted); outline-offset: -4px; }
 
 /* viewport */
 #viewport { position: relative; overflow: hidden; background: #0f1012 repeating-conic-gradient(#141518 0 25%, #0f1012 0 50%) 0 0 / 24px 24px; outline: none; cursor: default; touch-action: none; }

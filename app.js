@@ -1146,6 +1146,37 @@
     S.viewMode = m; applyViewMode();
     status('View: ' + VIEW_NAMES[m]);
   }
+  /* A view key tapped switches the view. Held for HOLD_MS or longer, the view lasts only while
+     the key is down: letting go brings back the view from before. Nothing else changes, so any
+     tool, a lasso being drawn and a waiting selection carry on as they were. */
+  var HOLD_MS = 300;
+  var peek = null;   // { back: view to go back to, held: [{ code, key, view, t }] }
+  function viewKeyDown(e, view) {
+    if (e.repeat) return;
+    if (!peek) peek = { back: S.viewMode, held: [] };
+    var code = e.code || e.key;
+    peek.held = peek.held.filter(function (h) { return h.code !== code; });
+    var h = { code: code, key: e.key.toUpperCase(), view: view, t: Date.now() };
+    peek.held.push(h);
+    setView(view);
+    setTimeout(function () {
+      if (!peek || peek.held.indexOf(h) < 0 || peek.back === view) return;
+      markBackView(peek.back);
+      status(VIEW_NAMES[view] + ' while ' + h.key + ' is held: let go to go back to ' + VIEW_NAMES[peek.back]);
+    }, HOLD_MS);
+  }
+  function viewKeyUp(code, all) {
+    if (!peek) return;
+    var h = null;
+    peek.held = peek.held.filter(function (x) { if (x.code === code || all) { h = x; return false; } return true; });
+    if (!h) return;
+    if (peek.held.length) { setView(peek.held[peek.held.length - 1].view); return; }
+    var back = peek.back;
+    peek = null;
+    markBackView(null);
+    if (Date.now() - h.t >= HOLD_MS) setView(back);   // held: go back; tapped: the new view stays
+  }
+  function markBackView(m) { $$('#viewMode button').forEach(function (b) { b.classList.toggle('back', b.dataset.view === m); }); }
   $('#inkOpacity').addEventListener('input', function () {
     $('#inkOpacityOut').textContent = this.value + '%';
     applyViewMode();
@@ -1212,14 +1243,103 @@
   }
   function setCursor() { vp.style.cursor = toolCursor(); }
   function setTool(t) {
+    var dropped = '';
+    if (t !== 'lasso' && (lassoOpen() || region)) {
+      // leaving the Lasso tool drops the lasso being drawn and the waiting selection: one undo step,
+      // so Ctrl+Z brings both back
+      pushUndo(JSON.stringify(S.edits), { rg: region ? region.rle : null, sel: S.sel.slice(), only: true, open: openLassoOf(), tool: 'lasso' });
+      S.redo = []; S.redoX = [];
+      dropped = lassoOpen() ? 'Lasso' : 'Lasso selection';
+    }
     if (t !== 'lasso' && (lasso || region)) { if (lasso) dropLasso(); if (region) setRegion(null); updateUndoButtons(); }
     S.tool = t;
     $$('.tool').forEach(function (b) { b.classList.toggle('on', b.dataset.tool === t); });
-    $('#toolHint').textContent = TOOL_HINTS[t];
+    $('#brushParam').hidden = !(t === 'barrier' || t === 'erase');   // only these two draw with a brush
     setCursor();
     updateBrushCursor();
+    if (dropped) status(dropped + ' dropped: Ctrl+Z brings it back');
   }
+  function toolName(t) { var b = $('.tool[data-tool="' + t + '"]'); return b ? b.lastChild.textContent : t; }
+
+  /* Tool help: a "?" in the bottom-right corner of each tool opens a popup with its help, attached
+     to the "?" like a tooltip. A click outside, Esc, or the "?" again closes it. */
+  var helpFor = null;
+  $$('.tool').forEach(function (b) {
+    var cell = document.createElement('div');
+    cell.className = 'tool-cell';
+    b.parentNode.insertBefore(cell, b);
+    cell.appendChild(b);
+    var q = document.createElement('button');
+    q.className = 'tool-help';
+    q.type = 'button';
+    q.textContent = '?';
+    q.title = 'Help for ' + toolName(b.dataset.tool);
+    q.setAttribute('aria-expanded', 'false');
+    var t = b.dataset.tool;
+    helpButton(q, function () { return toolName(t) + ' (' + b.querySelector('b').textContent + ')'; }, function () { return TOOL_HINTS[t]; });
+    cell.appendChild(q);
+  });
+  // The Flatting sliders: the help line under each slider moves into a "?" right after its name.
+  $$('#p_gap, #p_minRegion, #p_solid, #p_thin').forEach(function (inp) {
+    var param = inp.closest('.param'), label = param.querySelector('.row label'), hint = param.querySelector('.hint');
+    var name = label.textContent.trim(), text = hint.textContent;
+    hint.remove();
+    var q = document.createElement('button');
+    q.className = 'param-help';
+    q.type = 'button';
+    q.textContent = '?';
+    q.title = 'Help for ' + name;
+    q.setAttribute('aria-expanded', 'false');
+    helpButton(q, function () { return name; }, function () { return text; });
+    // the "?" stays on the line of the name's last word, however the name wraps
+    var words = name.split(' '), tail = document.createElement('span');
+    tail.className = 'nowrap';
+    tail.textContent = words.pop();
+    tail.appendChild(q);
+    label.textContent = words.length ? words.join(' ') + ' ' : '';
+    label.appendChild(tail);
+    label.classList.add('lbl');
+  });
+  function helpButton(q, title, text) {
+    q.addEventListener('click', function (e) {
+      e.stopPropagation(); e.preventDefault();   // a "?" inside a label must not focus its box
+      if (helpFor === q) closeHelp(); else openHelp(q, title(), text());
+    });
+  }
+  function openHelp(q, title, text) {
+    closeHelp();
+    var pop = $('#helpPop');
+    $('#helpTitle').textContent = title;
+    $('#helpText').textContent = text;
+    pop.hidden = false;
+    helpFor = q; q.setAttribute('aria-expanded', 'true');
+    placeHelp();
+  }
+  function placeHelp() {
+    if (!helpFor) return;
+    var pop = $('#helpPop'), r = helpFor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    var pr = $('#left').getBoundingClientRect();
+    if (r.bottom < pr.top || r.top > pr.bottom) { closeHelp(); return; }   // its "?" scrolled out of sight
+    var x = clamp(r.left + r.width / 2 - w / 2, 8, window.innerWidth - w - 8);
+    var below = r.bottom + 8 + h <= window.innerHeight - 8 || r.top - 8 - h < 8;
+    pop.style.left = x + 'px';
+    pop.style.top = (below ? r.bottom + 8 : r.top - 8 - h) + 'px';
+    pop.style.setProperty('--arrow', (r.left + r.width / 2 - x) + 'px');
+    pop.classList.toggle('below', below);
+    pop.classList.toggle('above', !below);
+  }
+  function closeHelp() {
+    if (!helpFor) return false;
+    $('#helpPop').hidden = true;
+    helpFor.setAttribute('aria-expanded', 'false');
+    helpFor = null;
+    return true;
+  }
+  document.addEventListener('pointerdown', function (e) { if (helpFor && !e.target.closest('#helpPop, .tool-help, .param-help')) closeHelp(); });
+  window.addEventListener('resize', placeHelp);
+  $('#left').addEventListener('scroll', placeHelp);
   $$('.tool').forEach(function (b) { b.addEventListener('click', function () { setTool(b.dataset.tool); }); });
+  function openLassoOf() { return lassoOpen() ? { segs: lasso.segs.map(function (s) { return s.slice(); }), mode: lasso.mode } : null; }
 
   function setBrush(v) {
     S.brush = clamp(Math.round(v) || 1, 1, 60);
@@ -1521,7 +1641,7 @@
   }
   // The keys held at a lasso's first click decide how it changes the selection: one undo step.
   function commitSelection(rg, made, msg) {
-    pushUndo(JSON.stringify(S.edits), { rg: region ? region.rle : null, sel: S.sel.slice(), only: true, made: made });
+    pushUndo(JSON.stringify(S.edits), { rg: region ? region.rle : null, sel: S.sel.slice(), only: true, open: made });
     S.redo = []; S.redoX = [];
     lasso = null; removeLassoEls();
     if (S.sel.length) { S.sel = []; updateSelectionUi(); renderHighlight(); }
@@ -1913,18 +2033,24 @@
     if (needsSegment) scheduleRegenerate(0);
     else applyMerges();
   }
-  // Bring back the selection an undo or redo step recorded (x: { rg, sel, only, made }).
+  /* Bring back what an undo or redo step recorded besides the edits: x = { rg: the lasso selection,
+     sel: selected areas, only: the step changed nothing else, open: a lasso being drawn { segs, mode },
+     tool: the tool, for a step that switched tools }. Returns true when it opened a lasso again. */
   function restoreSelection(x) {
     if (lasso) dropLasso();
-    if (x.rg && S.tool !== 'lasso') setTool('lasso');
+    if (region) setRegion(null);
+    var t = x.tool || (x.rg || x.open ? 'lasso' : null);
+    if (t && S.tool !== t) setTool(t);   // nothing is pending now, so this records no step
     setRegion(x.rg ? makeRegion(x.rg) : null);
     if (x.only) { S.sel = (x.sel || []).filter(function (L) { return S.regionByLabel[L] >= 0; }); updateSelectionUi(); renderHighlight(); }
+    if (x.open) { reopenMade(x.open); return true; }
+    return false;
   }
   // One step back or forward: from[] / fromX[] to to[] / toX[].
   function stepHistory(from, fromX, to, toX) {
     S.pendingRelock = null;
     var x = fromX.pop() || { rg: null }, str = from.pop(), now = JSON.stringify(S.edits);
-    to.push(now); toX.push({ rg: region ? region.rle : null, sel: S.sel.slice(), only: x.only, made: x.made });
+    to.push(now); toX.push({ rg: region ? region.rle : null, sel: S.sel.slice(), only: x.only, open: openLassoOf(), tool: x.tool ? S.tool : undefined });
     var was = S.edits;
     if (str !== now) {
       var before = inputsKey(S.edits);
@@ -1932,16 +2058,17 @@
       markDirty();
       afterEditChange(inputsKey(S.edits) !== before);
     }
-    restoreSelection(x);
-    return { x: x, was: was };
+    var reopened = restoreSelection(x);
+    return { x: x, was: was, reopened: reopened };
   }
   function undo() {
     if (drag && /^lasso/.test(drag.mode)) return;
     if (lassoOpen()) { lassoUndoStep(); return; }
     if (!S.undo.length) return;
     var r = stepHistory(S.undo, S.undoX, S.redo, S.redoX);
-    // undoing the close of a lasso opens it again, so its parts can be taken back one by one
-    if (r.x.only && r.x.made) reopenMade(r.x.made);
+    // undoing the close of a lasso (or a switch away from it) opens it again, so its parts can be
+    // taken back one by one
+    if (r.reopened) { /* reopenMade said so */ }
     else if (!r.x.only && r.was.lassos.length === S.edits.lassos.length + 1) reopenLasso(r.was.lassos[r.was.lassos.length - 1]);
     else status(region ? 'Undone; the selection is back. ' + WAIT_HINT : 'Undone');
     updateUndoButtons();
@@ -1958,7 +2085,8 @@
     if (lassoOpen() && !lasso.reclose) return;
     if (!S.redo.length) return;
     var r = stepHistory(S.redo, S.redoX, S.undo, S.undoX);
-    status(r.x.only ? (region ? 'Redone: the selection is ' + fmt(region.n) + ' px²' : 'Redone: nothing is selected') : 'Redone');
+    status(r.x.tool && r.x.tool !== 'lasso' ? 'Redone: back to ' + toolName(r.x.tool) + ', the lasso dropped again'
+      : r.x.only ? (region ? 'Redone: the selection is ' + fmt(region.n) + ' px²' : 'Redone: nothing is selected') : 'Redone');
     updateUndoButtons();
   }
   function updateUndoButtons() {
@@ -2383,23 +2511,28 @@
     if (mod && k === 'e') { e.preventDefault(); mergeSelected(); return; }
     if (mod) return;
     if (k === ' ') { spaceDown = true; vp.style.cursor = 'grab'; e.preventDefault(); return; }
-    var tools = { v: 'pick', m: 'merge', b: 'barrier', e: 'erase', s: 'seed', l: 'lasso' };
+    var tools = { v: 'pick', m: 'merge', b: 'barrier', e: 'erase', w: 'seed', l: 'lasso' };
     if (tools[k]) { setTool(tools[k]); return; }
-    // views: A all (flat + original ink), C colours (flat), W black and white (clean ink), O original
-    var views = { a: 'both', c: 'flat', w: 'ink', o: 'orig' };
-    if (views[k] && !e.altKey) { setView(views[k]); return; }
+    // views: A all (flat + original ink), S flat, C clean ink, O original
+    var views = { a: 'both', s: 'flat', c: 'ink', o: 'orig' };
+    if (views[k] && !e.altKey) { viewKeyDown(e, views[k]); return; }
     if (k === '[') setBrush(S.brush - 1);
     else if (k === ']') setBrush(S.brush + 1);
     else if (k === 'f') fit();
     else if (k === '1') { var r = vp.getBoundingClientRect(); zoomAt(1 / S.view.z, r.width / 2, r.height / 2); }
-    else if (k === 'escape') { if (!cancelLasso()) deselectAll(); }
+    else if (k === 'escape') { if (!closeHelp() && !cancelLasso()) deselectAll(); }
     else if (k === 'enter' && lassoOpen()) { e.preventDefault(); closeLasso(); }
     else if (k === 'enter' && region) { e.preventDefault(); finishRegion(); }
     else if (k === 'enter' && S.sel.length >= 2) { e.preventDefault(); mergeSelected(); }
     else if (k === 'k') toggleLock();
     else if (k === 'f2' || k === 'n') { e.preventDefault(); focusName(); }
   });
-  window.addEventListener('keyup', function (e) { if (e.key === ' ') { spaceDown = false; setTool(S.tool); } });
+  window.addEventListener('keyup', function (e) {
+    if (e.key === ' ') { spaceDown = false; setTool(S.tool); }
+    viewKeyUp(e.code || e.key);
+  });
+  // the window lost the keys (Alt+Tab, for example): a held view goes back as if let go
+  window.addEventListener('blur', function () { viewKeyUp(null, true); });
 
   function status(t) { var o = $('#statusOut'); o.textContent = t; o.title = t; }
   function setBusy(t) {

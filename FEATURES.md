@@ -36,7 +36,9 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 - **Highlighting:** click an area on the page, or a colour in the list, to highlight where that colour is used. Double-click a colour to zoom to its area.
 - **Selection:** Shift-click more areas on the page or in the list to select several. Marching ants go round the whole selection. The selection bar shows the count, the total size and the buttons that apply.
 - **Status bar:** pointing at an area shows its colour, its size and (for a named locked area) its name.
-- **Views:** Flat + original ink, Flat, Clean ink and Original. Ink opacity sets how strongly the ink shows over the flat. Keys: A Flat + original ink, C Flat, W Clean ink, O Original. The status bar names the view.
+- **Views:** Flat + original ink, Flat, Clean ink and Original. Ink opacity sets how strongly the ink shows over the flat. Keys: A Flat + original ink, S Flat, C Clean ink, O Original. The status bar names the view.
+  - **Tap** a view key to switch to that view.
+  - **Hold** it (300 ms or longer) to see that view only while the key is down. Letting go brings back the view you had; while you hold, its button has a dashed outline. Tools, a lasso being drawn and a waiting selection carry on as they were, so you can hold C in the middle of a lasso to see the flat without ink.
 - **Guides:** gap lines and seeds can be hidden with **Show gap lines and seeds**.
 
 ## Fixing by hand
@@ -47,10 +49,11 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 | Merge | M | Drag across areas that should be one colour. The result is locked. |
 | Gap line | B | Draw over a break in an outline. Areas re-split along the line. Gap lines are guides only and are never exported. |
 | Erase | E | Remove gap lines and seeds. |
-| Seed | S | Click inside a small area that was swallowed by a neighbour to give it its own colour. |
+| Seed | W | Click inside a small area that was swallowed by a neighbour to give it its own colour. |
 | Lasso | L | Outline any shape to make new areas (see [The lasso](#the-lasso)). |
 
-- **Brush size:** the Brush size slider, or `[` and `]`, sets the width of gap lines and the eraser.
+- **Brush size:** the Brush size slider, or `[` and `]`, sets the width of gap lines and the eraser. The slider shows only with Gap line or Erase chosen.
+- **Tool help:** each tool has a ? in its bottom-right corner. Clicking it opens that tool's help in a popup attached to it. A click elsewhere, Esc, or the ? again closes it. The Flatting sliders have the same ? right after their names.
 - **Merges survive changes:** merges are remembered by position, so they survive when you change settings or add gap lines.
 - **Cursors:** each tool has its own cursor on the page.
   - Merge: a crosshair with two circles.
@@ -67,7 +70,8 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 - You can let go at any time. The path (marching ants) waits for your next click, with a dashed line showing where it would go.
 - The start point lights up when the cursor is close enough. Click it (or press Enter, or double-click) to close the loop.
 - Ctrl+Z takes back the last click or stroke.
-- Esc or Ctrl+D throws away a lasso you are drawing, and so does switching tools.
+- Esc or Ctrl+D throws away a lasso you are drawing.
+- Switching to another tool (by key or button) drops a lasso being drawn and a waiting lasso selection. This is an undo step: Ctrl+Z brings back the Lasso tool with the lasso and the selection as they were, and Ctrl+Shift+Z switches away again.
 - Trace along the middle of the ink so the edge hides under the lines.
 
 ### The selection it makes
@@ -109,7 +113,7 @@ The rules for a waiting selection:
 ### Undo with the lasso
 
 - Each click or stroke of a lasso being drawn is one undo step.
-- Closing a lasso (new, add, subtract or intersect) is one undo step. Ctrl+Z opens that lasso again with the selection as it was before, and the next Ctrl+Z takes back its last click.
+- Closing a lasso (new, add, subtract or intersect) is one undo step, and so is switching away from the Lasso tool while a lasso is drawn or a selection waits. Ctrl+Z opens that lasso again with the selection as it was before, and the next Ctrl+Z takes back its last click.
 - Each fill is one undo step. Ctrl+Z takes it back and the selection waits again.
 - The selection steps last only while the file is open. Saved projects keep only the steps that changed the flat.
 
@@ -163,13 +167,13 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
 
 | Key | Does |
 |---|---|
-| V, M, B, E, S, L | Pick, Merge, Gap line, Erase, Seed, Lasso |
+| V, M, B, E, W, L | Pick, Merge, Gap line, Erase, Seed, Lasso |
 | Space-drag or middle-drag | Pan |
 | Scroll / Shift + scroll | Scroll up and down / sideways |
 | Ctrl + scroll, or pinch | Zoom |
 | F / 1 | Fit the page / 100% |
 | `[` / `]` | Smaller / bigger brush |
-| A / C / W / O | View: Flat + original ink / Flat / Clean ink / Original |
+| A / S / C / O | View: Flat + original ink / Flat / Clean ink / Original. Hold for a temporary view |
 | Esc or Ctrl+D | Clear the selection; Ctrl+D also drops a lasso being drawn |
 | Shift / Ctrl / Ctrl+Shift at a lasso's first click | Add to / subtract from / intersect with the selection |
 | Enter or Ctrl+E | Merge the selected areas (Enter also closes or finishes a lasso) |
