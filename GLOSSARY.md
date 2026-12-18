@@ -131,7 +131,7 @@ An area whose exact shape and colour are kept: flatting, settings and reopening 
 _Avoid_: Finalised area, frozen area, saved selection
 
 **Lock**:
-Making areas locked, by hand (K or the Lock button) or by itself on a merge or a lasso fill.
+Making areas locked, by hand (K, or the lock beside a colour in the colour list) or by itself on a merge or a lasso fill.
 _Avoid_: Freeze, finalise, pin
 
 **Name**:

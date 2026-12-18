@@ -34,7 +34,7 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 
 - **Colour list:** the right panel lists every colour with its size. Locked areas come first, under **Locked**, then the generated ones.
 - **Highlighting:** click an area on the page, or a colour in the list, to highlight where that colour is used. Double-click a colour to zoom to its area.
-- **Selection:** Shift-click more areas on the page or in the list to select several. Marching ants go round the whole selection. The selection bar shows the count, the total size and the buttons that apply.
+- **Selection:** Shift-click more areas on the page or in the list to select several. Marching ants go round the whole selection, and its rows are highlighted in the colour list.
 - **Status bar:** pointing at an area shows its colour, its size and (for a named locked area) its name.
 - **Views:** Flat + original ink, Flat, Clean ink and Original. Ink opacity sets how strongly the ink shows over the flat. Keys: A Flat + original ink, F Flat, C Clean ink, O Original. The status bar names the view.
   - **Tap** a view key to switch to that view.
@@ -126,20 +126,20 @@ The rules for a waiting selection:
 
 A locked area keeps its exact shape and colour. Sliders, **Generate flats** and reopening the project never recalculate it, and the generated areas are worked out around it.
 
-- **Lock by hand:** select one area, or Shift-click several, and press **Lock** (or K). Each keeps its own colour.
-- **Locked automatically:** merges (Merge button, Enter, Ctrl+E or the Merge tool) and lasso fills.
+- **Lock by hand:** point at a generated colour in the list and click the faint lock that appears next to its code. Or select one area, or Shift-click several, and press K. Each keeps its own colour.
+- **Locked automatically:** merges (Enter, Ctrl+E or the Merge tool) and lasso fills.
   - After a merge, Ctrl+Z first moves the area back to the generated colours, still merged; a second Ctrl+Z undoes the merge.
   - Ctrl+Z after a lasso fill takes the fill back.
 - **Changing a locked area:** merge it with other areas to grow it, or use the lasso to cut a new area out of it or grow it. Only what you change changes: nothing in a locked area is worked out again by itself.
 - **Re-flatting:** a gap line, seed or eraser stroke inside a locked area re-flats just that area with the next flat and locks the pieces again. The piece covering most of it keeps its colour. An area made or grown with the lasso, or merged with one, is not changed by a gap line.
-- **Unlock:** select it and press **Unlock** (or K). It goes back to the generated colours without the merges and lassos that made it, so it is worked out from scratch.
+- **Unlock:** click the lock next to its code in the colour list, or select it and press K. It goes back to the generated colours without the merges and lassos that made it, so it is worked out from scratch.
 - **Saved with the project:** locks reopen exactly as they were.
 
 ### Names
 
-- **Naming:** select one locked area and type a name in the **Name** box of the selection bar, or press N (or F2) to jump there. Enter keeps it, Esc leaves it as it was, and an empty box removes the name.
+- **Naming:** double-click a locked colour's code or name in the list, or select one locked area and press F2. Type the name in place: Enter (or a click elsewhere) keeps it, Esc leaves it as it was, and an empty name removes it.
 - **Optional:** there is no default name, and a locked area can stay nameless.
-- **Where it shows:** in the selection bar, in the colour list, and in the status bar when you point at the area.
+- **Where it shows:** in the colour list, and in the status bar when you point at the area.
 - **Merges:** a merge keeps a locked area's name whatever order the areas were picked in. If several have names, the first one picked wins.
 - **Lasso fills and gap lines:** a lasso fill leaves the rest of the area with its name. A gap line keeps the name on the piece that keeps the colour, and the new pieces have none.
 - **Undo:** naming is an undo step.
@@ -183,7 +183,7 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
 | Shift / Ctrl / Ctrl+Shift at a lasso's first click | Add to / subtract from / intersect with the selection |
 | Enter or Ctrl+E | Merge the selected areas (Enter also closes or finishes a lasso) |
 | K | Lock or unlock the selection |
-| N or F2 | Name the selected locked area |
+| F2 | Name the selected locked area |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 | Ctrl+S / Ctrl+Shift+S | Save the project / save a copy |
 | Ctrl+O | Open |

@@ -982,17 +982,19 @@
     var ul = $('#palette');
     var regs = S.regions;
     $('#palCount').textContent = regs.length ? regs.length + ' colours' : '0';
-    if (!regs.length) { ul.innerHTML = ''; $('#selBar').hidden = true; $('#palStats').textContent = S.gray ? 'Generating…' : 'Open an ink page to start.'; return; }
+    if (!regs.length) { ul.innerHTML = ''; $('#palStats').textContent = S.gray ? 'Generating…' : 'Open an ink page to start.'; return; }
     var smallest = regs[regs.length - 1].area;
-    $('#palStats').textContent = 'Every colour is used by exactly one area. Smallest area: ' + fmt(smallest) + ' px². Click to highlight, Shift-click to select several, double-click to zoom.';
+    $('#palStats').textContent = 'Every colour is used by exactly one area. Smallest area: ' + fmt(smallest) + ' px². Click to highlight, Shift-click to select several, double-click to zoom. Click a lock to lock or unlock; double-click a locked colour (or press F2) to name it.';
     var html = [], locked = [], free = [];
     regs.forEach(function (r) { (isLockLabel(r.label) ? locked : free).push(r); });
     var row = function (r, lk) {
       var hx = hex(r.color), nm = lk ? nameOfLabel(r.label) : '';
-      html.push('<li data-l="' + r.label + '"' + (S.sel.indexOf(r.label) >= 0 ? ' class="sel"' : '') + (nm ? ' title="' + esc(nm) + '"' : '') + '><span class="sw" style="background:' + hx + '"></span><span class="hex">' + hx + (lk ? LOCK_ICON : '') + (nm ? '<span class="nm">' + esc(nm) + '</span>' : '') + '</span><span class="px">' + fmt(r.area) + ' px²</span></li>');
+      var btn = lk ? '<button type="button" class="lk-btn" data-act="unlock" title="Unlock ' + hx + '">' + LOCK_ICON + '</button>'
+        : '<button type="button" class="lk-btn ghost" data-act="lock" title="Lock ' + hx + '">' + LOCK_ICON + '</button>';
+      html.push('<li data-l="' + r.label + '"' + (S.sel.indexOf(r.label) >= 0 ? ' class="sel"' : '') + (nm ? ' title="' + esc(nm) + '"' : '') + '><span class="sw" style="background:' + hx + '"></span><span class="hex">' + hx + btn + (nm ? '<span class="nm">' + esc(nm) + '</span>' : '') + '</span><span class="px">' + fmt(r.area) + ' px²</span></li>');
     };
     html.push('<li class="pal-sec">' + LOCK_ICON + 'Locked<span>' + locked.length + '</span></li>');
-    if (!locked.length) html.push('<li class="pal-empty">Nothing locked yet. Select areas and press <kbd>K</kbd>; merges and lassos lock themselves.</li>');
+    if (!locked.length) html.push('<li class="pal-empty">Nothing locked yet. Point at a colour below and click its lock, or select areas and press <kbd>K</kbd>; merges and lassos lock themselves.</li>');
     locked.forEach(function (r) { row(r, true); });
     html.push('<li class="pal-sec">Generated<span>' + free.length + '</span></li>');
     free.forEach(function (r) { row(r, false); });
@@ -1020,36 +1022,41 @@
     hp = null;
     $$('#palette li.sel').forEach(function (li) { li.classList.remove('sel'); });
     S.sel.forEach(function (L) { var li = $('#palette li[data-l="' + L + '"]'); if (li) li.classList.add('sel'); });
-    var n = S.sel.length;
-    $('#selBar').hidden = n < 1;
-    if (n >= 1) {
-      var area = 0, nLocked = 0;
-      S.sel.forEach(function (L) { var r = S.regions[S.regionByLabel[L]]; if (r) area += r.area; if (isLockLabel(L)) nLocked++; });
-      var one = n === 1 && isLockLabel(S.sel[0]), nm1 = one ? nameOfLabel(S.sel[0]) : '';
-      $('#selText').innerHTML = '<b>' + (nm1 ? esc(nm1) : n + ' selected') + '</b><small>' + fmt(area) + ' px²' + (nLocked ? ' · ' + (nLocked === n ? (n === 1 ? 'locked' : 'all locked') : nLocked + ' locked') : '') + '</small>';
-      $('#btnMergeSel').hidden = n < 2;
-      $('#btnLockSel').hidden = nLocked === n;
-      $('#btnUnlockSel').hidden = !nLocked;
-      $('#keyMerge').hidden = n < 2;
-      // one locked area selected: its name can be typed in
-      $('#selNameRow').hidden = !one;
-      $('#keyName').hidden = !one;
-      var box = $('#selName');
-      if (one && document.activeElement !== box) { box.value = nm1; box.dataset.l = S.sel[0]; }
-    }
   }
-  function commitName() {
-    var box = $('#selName'), L = +box.dataset.l;
-    if (L && isLockLabel(L)) nameLock(L, box.value);
+  /* Naming: double-click a locked colour in the list, or press F2 with one locked area selected.
+     The name is typed in place: Enter or a click elsewhere keeps it, Esc leaves it as it was, and an
+     empty box removes the name. */
+  function startRename(L) {
+    var li = $('#palette li[data-l="' + L + '"]');
+    if (!li || !isLockLabel(L)) return;
+    if (li.querySelector('.nm-edit')) { li.querySelector('.nm-edit').focus(); return; }
+    li.scrollIntoView({ block: 'nearest' });
+    var nmEl = li.querySelector('.nm'), box = document.createElement('input');
+    box.className = 'nm-edit';
+    box.type = 'text';
+    box.maxLength = 60;
+    box.placeholder = 'Name';
+    box.spellcheck = false;
+    box.autocomplete = 'off';
+    box.value = nameOfLabel(L);
+    if (nmEl) nmEl.replaceWith(box); else li.querySelector('.hex').appendChild(box);
+    var done = false;
+    var finish = function (keep) {
+      if (done) return;
+      done = true;
+      if (!(keep && nameLock(L, box.value))) renderPalette();   // a new name redraws the list itself
+    };
+    box.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+    });
+    box.addEventListener('blur', function () { finish(true); });
+    box.focus(); box.select();
+    status('Type a name and press Enter; Esc leaves it as it was, an empty name removes it');
   }
-  $('#selName').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); commitName(); this.blur(); }
-    else if (e.key === 'Escape') { e.preventDefault(); this.value = nameOfLabel(+this.dataset.l); this.blur(); }
-  });
-  $('#selName').addEventListener('change', commitName);
   function focusName() {
-    if (S.sel.length !== 1 || !isLockLabel(S.sel[0])) { status(S.sel.length === 1 ? 'Lock the area first (K), then name it' : 'Select one locked area to name it'); return; }
-    var box = $('#selName'); box.focus(); box.select();
+    if (S.sel.length !== 1 || !isLockLabel(S.sel[0])) { status(S.sel.length === 1 ? 'Lock the area first (K, or the lock in the colour list), then name it' : 'Select one locked area to name it'); return; }
+    startRename(S.sel[0]);
   }
 
   // A pixel deep inside area L: the middle of its longest horizontal run. Merges are stored as points,
@@ -1071,17 +1078,25 @@
     var labs = S.sel.slice();
     mergeAndLock(labs, labs.map(innerPoint).filter(Boolean));
   }
-  $('#btnMergeSel').addEventListener('click', mergeSelected);
-  $('#btnLockSel').addEventListener('click', lockSelected);
-  $('#btnUnlockSel').addEventListener('click', unlockSelected);
-
   $('#palette').addEventListener('click', function (e) {
     var li = e.target.closest('li'); if (!li || !li.dataset.l) return;
-    select(+li.dataset.l, false, e.shiftKey);
+    if (e.target.closest('.nm-edit')) return;
+    var L = +li.dataset.l, act = e.target.closest('.lk-btn');
+    if (act) {
+      // the lock on a row locks or unlocks just that colour (a second click of a double-click is ignored)
+      if (e.detail > 1) return;
+      S.sel = [L]; updateSelectionUi();
+      if (act.dataset.act === 'lock') lockSelected(); else unlockSelected();
+      return;
+    }
+    select(L, false, e.shiftKey);
   });
   $('#palette').addEventListener('dblclick', function (e) {
     var li = e.target.closest('li'); if (!li || !li.dataset.l) return;
+    if (e.target.closest('.lk-btn, .nm-edit')) return;
     var L = +li.dataset.l;
+    // double-click the colour code or name of a locked colour to name it; elsewhere it zooms
+    if (isLockLabel(L) && e.target.closest('.hex')) { if (S.sel.indexOf(L) < 0) select(L, false); startRename(L); return; }
     if (S.sel.indexOf(L) < 0) select(L, false);
     zoomToRegion(L);
   });
@@ -1188,7 +1203,7 @@
   /* Tools & pointer                                                    */
   /* ------------------------------------------------------------------ */
   var TOOL_HINTS = {
-    pick: 'Click an area to highlight its colour in the list. Shift-click more areas, then press Enter or Ctrl+E (or Merge) to make them one colour; merged areas are locked. K locks or unlocks the selection: locked areas keep their shape and colour whatever the sliders do. Ctrl+D deselects. Drag, middle-drag or hold Space to pan. Scroll to move up and down, Shift + scroll to move sideways, Ctrl + scroll to zoom.',
+    pick: 'Click an area to highlight its colour in the list. Shift-click more areas, then press Enter or Ctrl+E to make them one colour; merged areas are locked. K locks or unlocks the selection (or click the lock beside a colour in the list): locked areas keep their shape and colour whatever the sliders do. Ctrl+D deselects. Drag, middle-drag or hold Space to pan. Scroll to move up and down, Shift + scroll to move sideways, Ctrl + scroll to zoom.',
     merge: 'Drag across areas that should be one colour. Every area the stroke touches is merged into the first one.',
     barrier: 'Draw over a break in an outline. Areas re-split along the line. The line is a guide only; it is not exported.',
     erase: 'Drag over gap lines or seeds to remove them.',
@@ -2563,7 +2578,7 @@
     else if (k === 'enter' && region) { e.preventDefault(); finishRegion(); }
     else if (k === 'enter' && S.sel.length >= 2) { e.preventDefault(); mergeSelected(); }
     else if (k === 'k') toggleLock();
-    else if (k === 'f2' || k === 'n') { e.preventDefault(); focusName(); }
+    else if (k === 'f2') { e.preventDefault(); focusName(); }
   });
   window.addEventListener('keyup', function (e) {
     if (e.key === ' ') { spaceDown = false; setTool(S.tool); }

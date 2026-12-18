@@ -138,14 +138,6 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 .pal-head h2 { margin: 0; }
 .count { color: var(--muted); font-variant-numeric: tabular-nums; }
 #right > .hint { padding: 6px 14px 8px; border-bottom: 1px solid var(--line); margin: 0; }
-#selBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; padding: 8px 14px; background: #2b3a52; border-bottom: 1px solid var(--line); }
-#selBar[hidden] { display: none; }
-#selText { font-variant-numeric: tabular-nums; display: flex; flex-direction: column; line-height: 1.3; }
-#selText small { color: var(--muted); font-size: 11.5px; }
-#btnMergeSel { white-space: nowrap; }
-.sel-keys { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 3px 12px; color: var(--muted); font-size: 11.5px; }
-.sel-keys > span { white-space: nowrap; }
-.sel-keys kbd { display: inline-block; font: 11px ui-monospace, Consolas, monospace; color: var(--text); padding: 0 5px; margin: 0 2px; line-height: 17px; border: 1px solid #4a5a75; border-bottom-width: 2px; border-radius: 4px; background: #22304a; }
 #palette { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; }
 #palette li { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 4px 14px; cursor: pointer; font-variant-numeric: tabular-nums; }
 #palette li:hover { background: var(--panel-2); }
@@ -161,15 +153,16 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
 #palette li.pal-empty:hover { background: none; }
 #palette li.pal-empty kbd { font: 11px ui-monospace, Consolas, monospace; color: var(--text); padding: 0 4px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; }
 #palette .lk { width: 9px; height: 11px; margin-left: 7px; vertical-align: -1px; color: #ffd400; }
+/* the lock on each row: click it to unlock; a generated row shows a faint one on hover to lock it */
+#palette .lk-btn { padding: 0 3px; margin-left: 4px; border: 0; background: none; color: #ffd400; line-height: 0; vertical-align: -1px; cursor: pointer; }
+#palette .lk-btn .lk { margin: 0; vertical-align: 0; color: inherit; }
+#palette .lk-btn:hover { color: #fff27a; }
+#palette .lk-btn.ghost { color: var(--muted); opacity: 0; }
+#palette li:hover .lk-btn.ghost { opacity: .55; }
+#palette .lk-btn.ghost:hover, #palette .lk-btn.ghost:focus-visible { opacity: 1; color: #ffd400; }
+#palette .nm-edit { display: block; width: 100%; margin-top: 2px; padding: 1px 5px; background: var(--bg); color: var(--text); border: 1px solid var(--accent); border-radius: 3px; font: 12px system-ui, sans-serif; outline: none; }
 #palette li.pal-sec .lk { margin: 0; color: var(--muted); }
-.sel-btns { display: flex; gap: 6px; }
-.sel-btns .btn[hidden] { display: none; }
-.sel-keys > span[hidden] { display: none; }
 /* name of a locked area: typed in the selection bar, shown in the colour list */
-.sel-name { flex-basis: 100%; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
-.sel-name[hidden] { display: none; }
-.sel-name input { flex: 1; min-width: 0; padding: 4px 7px; background: #22304a; color: var(--text); border: 1px solid #4a5a75; border-radius: 4px; font: inherit; font-size: 12.5px; }
-.sel-name input:focus { outline: none; border-color: var(--accent); }
 #palette .nm { display: block; font-family: system-ui, sans-serif; font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #palette .hex { min-width: 0; }
 .brushcur.erase { stroke: #fff; }
