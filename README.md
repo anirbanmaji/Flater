@@ -28,5 +28,5 @@ Two things work differently in Firefox:
 - `index.html`, `style.css`, `app.js`: the app.
 - `engine.js`: the segmentation engine. It runs in a Web Worker and can also be loaded in Node.
 - `FEATURES.md`: every feature, the settings and the keys.
-- `GLOSSARY.md`: the words used for Flater's parts (area, flat, locked area, waiting lasso, …).
+- `GLOSSARY.md`: the words used for Flater's parts (area, flat, locked area, lasso selection, …).
 - `samples/` (not in the repository): put test pages here. When the folder is served over http (e.g. `python -m http.server`), `index.html?sample=samples/page.jpg` opens a page automatically.

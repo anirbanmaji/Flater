@@ -67,7 +67,7 @@ _Avoid_: Parameters, params
 ## Fixing by hand
 
 **Selection**:
-The areas currently picked (one, or several with Shift), shown with marching ants round them.
+What is picked to work on, shown with marching ants: either whole areas (one, or several with Shift) or a lasso selection.
 _Avoid_: Using "selection" to mean a single area
 
 **Merge**:
@@ -96,21 +96,33 @@ _Avoid_: Polygon, freehand selection
 A lasso still being drawn: its path waits between clicks and strokes until it is closed at its start point.
 _Avoid_: Active lasso, drawing lasso
 
-**Waiting lasso**:
-A closed lasso that crosses several areas and has not been finished, so it waits for fills.
-_Avoid_: Pending lasso, closed selection
+**Lasso selection**:
+A selection made by lassos: any set of pixels, not whole areas, which waits for fills until it is done.
+_Avoid_: Region, waiting lasso, mask
+
+**Selection island**:
+A piece of a lasso selection that does not touch the rest, such as one added with Shift away from it.
+_Avoid_: Island (that is a piece of an area)
+
+**Lasso mode**:
+What a lasso does to the selection when it closes, set by the keys held at its first click: new (none), add (Shift), subtract (Ctrl) or intersect (Ctrl+Shift).
+_Avoid_: Boolean, operation
 
 **Part**:
-Where a waiting lasso overlaps one area, taken as one connected piece; the lasso crossing the same area twice makes two parts.
+Where a lasso selection overlaps one area, taken as one connected piece; the selection crossing the same area twice makes two parts.
 _Avoid_: Intersection, overlap, section
 
 **Fill**:
-Something done to a waiting lasso: fill all (left-click), fill a part (right-click) or extend (right-drag).
+Something done to a lasso selection: fill all (left-click), fill a part (right-click), extend (right-drag) or join parts (Shift+right-drag).
 _Avoid_: Paint, apply
 
 **Extend**:
 A fill that grows the area where a right-drag starts over the parts the drag crosses, keeping its colour.
 _Avoid_: Spread, flood, merge (inside the lasso)
+
+**Join parts**:
+A fill that makes the parts a Shift+right-drag crosses, the first one included, into one new area with a new colour.
+_Avoid_: Merge (that works on whole areas), gather
 
 ## Locking
 
@@ -153,5 +165,5 @@ The flat as it was when the project was saved, so reopening needs no flatting.
 _Avoid_: Cache, preview
 
 **Undo step**:
-One thing Ctrl+Z takes back: a click or stroke of an open lasso, a fill, a merge, the lock after a merge, a gap line, and so on.
+One thing Ctrl+Z takes back: a click or stroke of an open lasso, closing a lasso, a fill, a merge, the lock after a merge, a gap line, and so on. Steps that only change a lasso selection last only while the file is open.
 _Avoid_: History entry, action

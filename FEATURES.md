@@ -36,7 +36,7 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 - **Highlighting:** click an area on the page, or a colour in the list, to highlight where that colour is used. Double-click a colour to zoom to its area.
 - **Selection:** Shift-click more areas on the page or in the list to select several. Marching ants go round the whole selection. The selection bar shows the count, the total size and the buttons that apply.
 - **Status bar:** pointing at an area shows its colour, its size and (for a named locked area) its name.
-- **Views:** Flat + original ink, Flat, Clean ink and Original. Ink opacity sets how strongly the ink shows over the flat. I switches the ink on and off.
+- **Views:** Flat + original ink, Flat, Clean ink and Original. Ink opacity sets how strongly the ink shows over the flat. Keys: A Flat + original ink, C Flat, W Clean ink, O Original. The status bar names the view.
 - **Guides:** gap lines and seeds can be hidden with **Show gap lines and seeds**.
 
 ## Fixing by hand
@@ -55,7 +55,7 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 - **Cursors:** each tool has its own cursor on the page.
   - Merge: a crosshair with two circles.
   - Seed: a crosshair with a seed.
-  - Lasso: a crosshair with a loop, which becomes a paint bucket inside a waiting lasso, where a click fills.
+  - Lasso: a crosshair with a loop, with +, − or × for the add, subtract and intersect modes. It becomes a paint bucket over a selection, where a click fills.
   - Gap line: a solid ring the size of the brush, with a red pencil.
   - Erase: a dashed ring the size of the brush, with an eraser.
 
@@ -70,23 +70,48 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 - Esc or Ctrl+D throws away a lasso you are drawing, and so does switching tools.
 - Trace along the middle of the ink so the edge hides under the lines.
 
+### The selection it makes
+
+A closed lasso never fills by itself, even inside one area. It becomes the selection (marching ants all round) and waits for a fill.
+
+The keys you hold at the **first click** of a lasso decide what it does. You can let go of them straight after that click.
+
+| Keys at the first click | Mode | When the lasso closes |
+|---|---|---|
+| none | New | It becomes the selection, replacing anything selected. |
+| Shift | Add | It is added to the selection. A piece away from it becomes an island of the same selection. |
+| Ctrl | Subtract | It is cut out of the selection. |
+| Ctrl+Shift | Intersect | Only where it overlaps the selection stays selected. |
+
+- **What counts as the selection:** a lasso selection, or the areas selected with Pick or Shift-click (whole areas). Once a mode lasso changes selected areas, the result is a lasso selection: Merge, Lock and Name work only on whole selected areas, so finish a lasso selection with a fill.
+- **Nothing selected:** Shift works like a plain lasso. Ctrl and Ctrl+Shift do not start, and the status bar says why.
+- **Nothing left:** when a subtract or intersect leaves nothing, the selection is dropped and the status bar says so. Ctrl+Z brings it back.
+- **Cursor:** with the Lasso tool, holding Shift, Ctrl or Ctrl+Shift shows the lasso with +, − or ×. A lasso being drawn keeps its sign. Over a selection with no keys held, the cursor is a paint bucket, because a click there fills. Ctrl or Ctrl+Shift with nothing selected shows a "not allowed" cursor.
+- **Inside the selection, without keys,** a click fills (see below). To draw a new lasso that starts there, hold a key at the first click.
+
 ### Filling
 
-A closed lasso that lies inside one area fills at once with a new colour. One that crosses several areas waits (marching ants all round), and the part under the cursor lights up:
+With the Lasso tool, the part under the cursor lights up over the selection:
 
-- **Left-click inside:** the whole lasso becomes one new area with a colour no other area uses, and the lasso is done.
-- **Right-click a part:** just that part (where the lasso overlaps the area under the cursor) becomes a new area with its own colour. If the lasso crosses the same area twice, only the piece you click is filled.
-- **Right-drag from an area:** that area grows over the parts of the lasso you drag across and keeps its colour.
+- **Left-click inside:** the whole selection becomes one new area with a colour no other area uses, and the selection is done.
+- **Right-click a part:** just that part (where the selection overlaps the area under the cursor) becomes a new area with its own colour. If the selection crosses the same area twice, only the piece you click is filled.
+- **Right-drag from an area:** that area grows over the parts you drag across and keeps its colour.
+- **Shift+right-drag across parts:** every part you cross, the one you start on included, becomes one new area with a new colour. Parts of a selection and of its islands can be joined this way. Nothing outside the selection changes. Shift+right-click without moving works like right-click.
 
-The rules for a waiting lasso:
+The rules for a waiting selection:
 
-- It keeps waiting after a right-click or right-drag, so you can fill several parts.
-- Press Enter or Esc when done, or click outside it to start a new lasso.
-- Right-drag outside the lasso still pans.
-- Every fill is locked and is one undo step: Ctrl+Z takes back the last fill and the lasso waits again.
-- With nothing filled, Ctrl+Z opens the loop again so you can carry on drawing.
-- If a fill cuts a generated area in two, the smaller piece gets its own colour (or joins a neighbour when it is below **Smallest area**).
+- It keeps waiting after a right-click, a right-drag or a Shift+right-drag, so you can fill several parts.
+- Press Enter or Esc when done. A plain click outside it starts a new lasso, which replaces it when it closes.
+- Right-drag outside the selection still pans.
+- Every fill is locked. If a fill cuts a generated area in two, the smaller piece gets its own colour (or joins a neighbour when it is below **Smallest area**).
 - If a fill cuts a locked area, only the filled part changes: the rest keeps its colour and name and stays one locked area, even in several pieces.
+
+### Undo with the lasso
+
+- Each click or stroke of a lasso being drawn is one undo step.
+- Closing a lasso (new, add, subtract or intersect) is one undo step. Ctrl+Z opens that lasso again with the selection as it was before, and the next Ctrl+Z takes back its last click.
+- Each fill is one undo step. Ctrl+Z takes it back and the selection waits again.
+- The selection steps last only while the file is open. Saved projects keep only the steps that changed the flat.
 
 ## Locking
 
@@ -113,7 +138,7 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
 ## Undo and redo
 
 - Ctrl+Z undoes and Ctrl+Shift+Z (or Ctrl+Y) redoes, up to 200 steps.
-- The history is saved with the project.
+- The history is saved with the project, apart from the steps that only changed a lasso selection: those last while the file is open.
 
 ## Projects
 
@@ -144,8 +169,9 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
 | Ctrl + scroll, or pinch | Zoom |
 | F / 1 | Fit the page / 100% |
 | `[` / `]` | Smaller / bigger brush |
-| I | Ink on or off |
+| A / C / W / O | View: Flat + original ink / Flat / Clean ink / Original |
 | Esc or Ctrl+D | Clear the selection; Ctrl+D also drops a lasso being drawn |
+| Shift / Ctrl / Ctrl+Shift at a lasso's first click | Add to / subtract from / intersect with the selection |
 | Enter or Ctrl+E | Merge the selected areas (Enter also closes or finishes a lasso) |
 | K | Lock or unlock the selection |
 | N or F2 | Name the selected locked area |
