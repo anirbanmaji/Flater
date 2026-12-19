@@ -70,6 +70,9 @@ _Avoid_: Parameters, params
 What is picked to work on, shown with marching ants: either whole areas (one, or several with Shift) or a lasso selection.
 _Avoid_: Using "selection" to mean a single area
 
+**Invert**:
+Turning a selection into its opposite (Ctrl+I): a lasso selection into every pixel outside it, selected areas into every other area.
+
 **Selection panel**:
 The slim movable panel that floats over the page while areas are selected, with their summary and the Merge, Lock and Deselect buttons.
 _Avoid_: Selection bar, widget, toolbar
@@ -125,7 +128,7 @@ Where a lasso selection overlaps one area, taken as one connected piece; the sel
 _Avoid_: Intersection, overlap, section
 
 **Fill**:
-Something done to a lasso selection: fill a part (click), extend (drag), join parts (Alt+drag) or fill all (right-click).
+Something done to a lasso selection: fill a part (click), fill all with a part's colour (Alt+click), extend (drag), join parts (Alt+drag) or fill all with a new colour (right-click).
 _Avoid_: Paint, apply
 
 **Extend**:

@@ -1272,12 +1272,12 @@
   /* Tools & pointer                                                    */
   /* ------------------------------------------------------------------ */
   var TOOL_HINTS = {
-    pick: 'Click an area to highlight its colour in the list. Shift-click more areas, then press Enter or Ctrl+E to make them one colour; merged areas are locked. K locks or unlocks the selection (or click the lock beside a colour in the list): locked areas keep their shape and colour whatever the sliders do. Ctrl+D deselects. Drag, middle-drag or hold Space to pan. Scroll to move up and down, Shift + scroll to move sideways, Ctrl + scroll to zoom.',
+    pick: 'Click an area to highlight its colour in the list. Shift-click more areas, then press Enter or Ctrl+E to make them one colour; merged areas are locked. K locks or unlocks the selection (or click the lock beside a colour in the list): locked areas keep their shape and colour whatever the sliders do. Ctrl+D deselects, Ctrl+I inverts the selection. Drag, middle-drag or hold Space to pan. Scroll to move up and down, Shift + scroll to move sideways, Ctrl + scroll to zoom.',
     merge: 'Drag across areas that should be one colour. Every area the stroke touches is merged into the first one.',
     barrier: 'Draw over a break in an outline. Areas re-split along the line. The line is a guide only; it is not exported.',
     erase: 'Drag over gap lines to remove them.',
     fill: 'Click on the paper inside an outline to fill the area it encloses, out to the middle of its lines. Gaps in the outline up to Close gaps up to count as closed, so pointing shows what a click would fill. The fill uses the colour in the box under the tools: if an area already has that colour, the fill joins it; otherwise it makes a new area. New picks a colour no area uses, and Alt-click takes an area\'s colour. Filled areas are locked. Drag to pan; if a fill leaks through a wider gap, Ctrl+Z and draw a gap line over it.',
-    lasso: 'Click to add straight lines; hold and drag to draw freehand. Click the start point when it lights up (or press Enter, or double-click) to close it: it becomes the selection. To add to, subtract from or intersect with the selection instead, pick the mode in the bar under the tools, or hold Shift, Ctrl or Ctrl+Shift at the first click; selected areas count too. Then, in New mode, click a part inside it to fill just that part, drag from an area to extend it over the colours you cross (every piece of them inside the selection), or Alt+drag to make the colours you cross one new area. Right-click inside fills it all with a new colour, in any mode. Alt+drag anywhere else merges areas, as the Merge tool does, and keeps the lasso and the selection. Enter or Esc when done; Ctrl+Z steps back.'
+    lasso: 'Click to add straight lines; hold and drag to draw freehand. Click the start point when it lights up (or press Enter, or double-click) to close it: it becomes the selection. To add to, subtract from or intersect with the selection instead, pick the mode in the bar under the tools, or hold Shift, Ctrl or Ctrl+Shift at the first click; selected areas count too. Then, in New mode, click a part inside it to fill just that part, drag from an area to extend it over the colours you cross (every piece of them inside the selection), or Alt+drag to make the colours you cross one new area. Alt+click a part to fill all of it with that part\'s colour. Right-click inside fills it all with a new colour, in any mode. Alt+drag anywhere else merges areas, as the Merge tool does, and keeps the lasso and the selection. Enter or Esc when done; Ctrl+Z steps back.'
   };
   /* Canvas cursors: a crosshair (or, for the brush tools, a small centre mark inside the brush ring)
      with a badge for the tool, so every tool looks different on the page. */
@@ -1575,7 +1575,8 @@
     } else if (d.mode === 'lassoR') {
       if (!region) return;
       if (e && e.type === 'pointercancel') { drawPiece(); return; }
-      if (!d.moved) fillPart(d.pt); else if (d.gather) gatherParts(d); else extendPart(d);
+      if (!d.moved) { if (d.gather) fillFromSource(d.pt); else fillPart(d.pt); }   // Alt+click / click
+      else if (d.gather) gatherParts(d); else extendPart(d);
     } else if (d.mode === 'fill') {
       if (!d.moved) fillAt(d.pt);
     }
@@ -1639,7 +1640,8 @@
      The selection is either the selected areas (whole areas) or a region: any set of pixels, made
      by lassos. With the Lasso tool it waits for a fill: in New mode a click inside fills the part
      under the cursor (where it overlaps one area), a drag from an area extends that area over the
-     colours dragged across (every piece of them inside the selection), and Alt+drag makes them one
+     colours dragged across (every piece of them inside the selection), an Alt+click fills all of
+     it with the colour under the cursor, and Alt+drag makes them one
      new area; a right-click inside fills all of it with a new colour, in every mode. Each click or
      stroke of a lasso being drawn, each change to the selection and each fill is one undo step. */
   var lasso = null;        // the lasso being drawn: { segs: [[x,y,...] per click or stroke], redo, mode, hover, hot, reclose, g }
@@ -1780,6 +1782,25 @@
     setRegion(rg);
     updateUndoButtons();
     if (msg) status(msg);
+  }
+  /* Ctrl+I: invert the selection. A lasso selection becomes every pixel outside it (one undo step,
+     like any change to it). Selected areas become every other area. With nothing selected, the
+     Lasso tool selects the whole page and the other tools select every area. */
+  function invertSelection() {
+    if (!S.labels) return;
+    if (lassoOpen()) { status('Close the lasso (or Esc to cancel it) before inverting'); return; }
+    if (region || (S.tool === 'lasso' && !S.sel.length)) {
+      var m = region ? region.m : null, out = new Uint8Array(S.N), n = 0;
+      for (var i = 0; i < S.N; i++) if (!m || !m[i]) { out[i] = 1; n++; }
+      if (!n) { commitSelection(null, null, 'Inverted: nothing is left selected (Ctrl+Z brings the selection back)'); return; }
+      commitSelection(makeRegion(rleOf(out)), null, (m ? 'Inverted: selected ' : 'Selected the whole page: ') + fmt(n) + ' px². ' + WAIT_HINT);
+      return;
+    }
+    var on = new Set(S.sel);
+    S.sel = S.regions.map(function (r) { return r.label; }).filter(function (L) { return !on.has(L); });
+    updateSelectionUi(); renderHighlight();
+    status(on.size ? (S.sel.length ? 'Inverted: ' + fmt(S.sel.length) + (S.sel.length === 1 ? ' area' : ' areas') + ' selected' : 'Inverted: nothing is selected')
+      : 'Selected all ' + fmt(S.sel.length) + ' areas');
   }
   function dropSelection() {
     var had = !!region || S.sel.length > 0;
@@ -1973,7 +1994,7 @@
       lassoChanged();
     }
   }
-  var WAIT_HINT = 'Click: fill a part · drag: extend · Alt+drag: join parts · right-click: fill all · Alt+drag outside: merge areas · Enter: done';
+  var WAIT_HINT = 'Click: fill a part · Alt+click: fill all with its colour · drag: extend · Alt+drag: join parts · right-click: fill all · Alt+drag outside: merge areas · Enter: done';
   // Close the loop: it makes, adds to, takes from or intersects the selection, which then waits.
   function closeLasso() {
     if (!lassoOpen()) return false;
@@ -2071,6 +2092,24 @@
     lassoClosedAt = Date.now();
     setRegion(null); updateUndoButtons();
     status('New area ' + hex(c) + ' · ' + fmt(n) + ' px², locked');
+  }
+  // Alt+click a part: every colour in the selection takes the colour under the cursor, and the
+  // selection is done.
+  function fillFromSource(p) {
+    if (!ensureRegion()) return;
+    var i0 = pixelAt(p); if (i0 < 0 || !region.m[i0]) return;
+    var lab = S.labels, A = lab[i0], mark = Uint8Array.from(region.m), n = region.n;
+    var idA = lockIdOf(A), cv = carveLocks(mark, idA), c = S.colors[A] >>> 0, nmA = nameOfLabel(A);
+    var id = addMask(masksBy(function (i) { return mark[i] || lab[i] === A ? 1 : 0; }).get(1));
+    commit(function (ed) {
+      ed.locks = swapLocks(ed.locks, cv, idA);
+      var e = { id: id, c: c, fx: 1 };
+      if (nmA) e.n = nmA;
+      ed.locks.push(e);
+    }, false);
+    lassoClosedAt = Date.now();
+    setRegion(null); updateUndoButtons();
+    status('Filled the selection with ' + hex(c) + ' · ' + fmt(n) + ' px², locked');
   }
   // Click: the part under the cursor becomes a new area.
   function fillPart(p) {
@@ -2781,6 +2820,11 @@
     // otherwise Firefox would take it as "bookmark this page". e.code keeps it on
     // the D key with non-Latin keyboard layouts.
     if (mod && !e.shiftKey && !e.altKey && (k === 'd' || e.code === 'KeyD')) { e.preventDefault(); deselectAll(); return; }
+    // Ctrl+I inverts; e.code keeps it on the I key with other layouts, and Firefox would open Page Info
+    if (mod && !e.shiftKey && !e.altKey && (k === 'i' || e.code === 'KeyI')) {
+      if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
+      e.preventDefault(); invertSelection(); return;
+    }
     if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
     if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (mod && k === 'y') { e.preventDefault(); redo(); return; }

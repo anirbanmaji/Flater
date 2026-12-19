@@ -113,13 +113,23 @@ The bar always lights the mode the next lasso will use: it follows the keys whil
 - **Cursor:** the lasso shows +, − or × for Add, Subtract and Intersect, from the bar or the keys held. A lasso being drawn keeps its sign. In New mode the cursor is a paint bucket over a selection, because a click there fills a part. Subtract or Intersect with nothing selected shows a "not allowed" cursor.
 - **Inside the selection:** in New mode with no keys held, a click or drag fills parts (see below). In any other mode, or with Shift or Ctrl held, a click there starts a lasso. A right-click fills the whole selection in every mode.
 
+### Inverting
+
+Ctrl+I inverts any selection:
+
+- **A lasso selection** becomes every pixel outside it, and waits for fills as usual. It is an undo step like any change to the selection, so Ctrl+Z brings back the one before. Inverting a selection of the whole page leaves nothing selected.
+- **Selected areas** become every other area, still as whole areas.
+- **Nothing selected:** with the Lasso tool, the whole page becomes a lasso selection; with the other tools, every area is selected.
+- **A lasso being drawn** is not inverted: close it (or press Esc) first.
+
 ### Filling
 
 With the Lasso tool, the part under the cursor lights up over the selection:
 
 - **Click a part:** just that part (where the selection overlaps the area under the cursor) becomes a new area with its own colour. If the selection crosses the same area twice, only the piece you click is filled.
+- **Alt+click a part:** every colour in the selection takes the colour of the part you click, and the selection is done. The area of that colour grows over the whole selection and keeps its colour and name; outside the selection nothing changes.
 - **Drag from an area:** that area grows over every colour you drag across and keeps its colour. A colour you cross is taken everywhere it is inside the selection, not only the piece you cross; outside the selection it stays as it was.
-- **Alt+drag across colours:** every colour you cross, the one you start on included, becomes one new area with a new colour. As with a drag, each colour is taken everywhere it is inside the selection. Parts of a selection and of its islands can be joined this way. Nothing outside the selection changes. Alt+click without moving works like a click.
+- **Alt+drag across colours:** every colour you cross, the one you start on included, becomes one new area with a new colour. As with a drag, each colour is taken everywhere it is inside the selection. Parts of a selection and of its islands can be joined this way. Nothing outside the selection changes.
 - **Right-click inside:** the whole selection becomes one new area with a colour no other area uses, and the selection is done. This works in every mode. A right-drag does nothing.
 
 Clicks and drags on parts work in New mode with no keys held. Pan with Space-drag or middle-drag.
@@ -203,6 +213,7 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
 | `[` / `]` | Smaller / bigger brush |
 | A / F / C / O | View: Flat + original ink / Flat / Clean ink / Original. Hold for a temporary view |
 | Esc or Ctrl+D | Clear the selection; Ctrl+D also drops a lasso being drawn |
+| Ctrl+I | Invert the selection (see [Inverting](#inverting)) |
 | Shift / Ctrl / Ctrl+Shift at a lasso's first click | Add to / subtract from / intersect with the selection |
 | Enter or Ctrl+E | Merge the selected areas (Enter also closes or finishes a lasso) |
 | K | Lock or unlock the selection |
