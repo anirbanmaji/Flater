@@ -124,6 +124,8 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: v
    which lights up when a click there would close the loop */
 .lasso-line { stroke-linejoin: round; stroke-linecap: round; }
 .lasso-preview { fill: none; stroke: #ffd400; }
+/* where a curve goes on past its curve point; it fades out along its length */
+.lasso-proj polyline { fill: none; stroke: #ffd400; stroke-linecap: round; }
 .lasso-start { fill: #fff; stroke: #000; }
 .lasso-start.hot { fill: rgba(255, 212, 0, .35); stroke: #ffd400; }
 /* closed lasso waiting for a fill: the part under the cursor (or the parts a right-drag adds) */

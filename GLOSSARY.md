@@ -104,8 +104,16 @@ _Avoid_: Using "erase" to mean removing an area
 ## The lasso
 
 **Lasso**:
-A shape the user outlines, with clicks for straight lines and drags for freehand strokes, to make new areas.
+A shape the user outlines, with clicks for straight lines, drags for freehand strokes and Alt+drags for curves, to make new areas.
 _Avoid_: Polygon, freehand selection
+
+**Curve**:
+A smooth part of a lasso drawn with Alt+drag: the drag pulls out a handle at the point pressed, and the curve bends to it.
+_Avoid_: Spline, bezier
+
+**Projection**:
+The fading line past a curve point that shows where the curve goes on, while its handle is dragged and until the next point is placed.
+_Avoid_: Guide (gap lines are guides), ghost
 
 **Open lasso**:
 A lasso still being drawn: its path waits between clicks and strokes until it is closed at its start point.

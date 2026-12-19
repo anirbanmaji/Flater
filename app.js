@@ -1277,7 +1277,7 @@
     barrier: 'Draw over a break in an outline. Areas re-split along the line. The line is a guide only; it is not exported.',
     erase: 'Drag over gap lines to remove them.',
     fill: 'Click on the paper inside an outline to fill the area it encloses, out to the middle of its lines. Gaps in the outline up to Close gaps up to count as closed, so pointing shows what a click would fill. The fill uses the colour in the box under the tools: if an area already has that colour, the fill joins it; otherwise it makes a new area. New picks a colour no area uses, and Alt-click takes an area\'s colour. Filled areas are locked. Drag to pan; if a fill leaks through a wider gap, Ctrl+Z and draw a gap line over it.',
-    lasso: 'Click to add straight lines; hold and drag to draw freehand. Click the start point when it lights up (or press Enter, or double-click) to close it: it becomes the selection. To add to, subtract from or intersect with the selection instead, pick the mode in the bar under the tools, or hold Shift, Ctrl or Ctrl+Shift at the first click; selected areas count too. Then, in New mode, click a part inside it to fill just that part, drag from an area to extend it over the colours you cross (every piece of them inside the selection), or Alt+drag to make the colours you cross one new area. Alt+click a part to fill all of it with that part\'s colour. Right-click inside fills it all with a new colour, in any mode. Alt+drag anywhere else merges areas, as the Merge tool does, and keeps the lasso and the selection. Enter or Esc when done; Ctrl+Z steps back.'
+    lasso: 'Click to add straight lines; hold and drag to draw freehand; Alt+drag to draw a curve (the drag pulls out its handle). Click the start point when it lights up (or press Enter, or double-click) to close it: it becomes the selection. To add to, subtract from or intersect with the selection instead, pick the mode in the bar under the tools, or hold Shift, Ctrl or Ctrl+Shift at the first click; selected areas count too. Then, in New mode, click a part inside it to fill just that part, drag from an area to extend it over the colours you cross (every piece of them inside the selection), or Alt+drag to make the colours you cross one new area. Alt+click a part to fill all of it with that part\'s colour. Right-click inside fills it all with a new colour, in any mode. With no lasso being drawn, Alt+drag anywhere else merges areas, as the Merge tool does, and keeps the selection. Enter or Esc when done; Ctrl+Z steps back.'
   };
   /* Canvas cursors: a crosshair (or, for the brush tools, a small centre mark inside the brush ring)
      with a badge for the tool, so every tool looks different on the page. */
@@ -1317,7 +1317,7 @@
     var t = S.tool;
     if (t === 'pick') return 'default';
     if (t === 'lasso') {
-      if (mods.alt && !altJoins(hoverPt, heldMode() || 'new')) return CUR.merge;
+      if (mods.alt && !lassoOpen() && !altJoins(hoverPt, heldMode() || 'new')) return CUR.merge;
       if (lassoOpen()) return lasso.hot ? 'pointer' : lasso.mode === 'new' ? CUR.lasso : CUR['lasso_' + lasso.mode];
       var mode = heldMode() || lassoMode;
       if (mode === 'new') return insideBase(hoverPt) ? CUR.fill : CUR.lasso;
@@ -1813,7 +1813,7 @@
   function lassoEls() {
     if (lasso.g) return lasso.g;
     var mk = function (tag, cls) { var n = document.createElementNS(SVGNS, tag); n.setAttribute('class', cls + ' svg-lasso'); svg.appendChild(n); return n; };
-    lasso.g = { prev: mk('line', 'lasso-preview'), base: mk('polyline', 'ants-base lasso-line'), ants: mk('polyline', 'ants lasso-line'), ring: mk('circle', 'lasso-start') };
+    lasso.g = { prev: mk('path', 'lasso-preview'), proj: mk('g', 'lasso-proj'), base: mk('polyline', 'ants-base lasso-line'), ants: mk('polyline', 'ants lasso-line'), ring: mk('circle', 'lasso-start') };
     if (!antsRaf) antsRaf = requestAnimationFrame(animateAnts);
     return lasso.g;
   }
@@ -1837,17 +1837,43 @@
     lasso.hot = !!hover && nearLassoStart(hover) && pts.length >= 6;
     g.ring.setAttribute('cx', s[0]); g.ring.setAttribute('cy', s[1]);
     g.ring.classList.toggle('hot', lasso.hot);
-    // between presses a dashed line shows where the next click's straight line would go
-    var showPrev = !!hover && !stroke;
-    if (showPrev) {
-      var l = lassoLast(), t = lasso.hot ? s : hover;
-      g.prev.setAttribute('x1', l[0]); g.prev.setAttribute('y1', l[1]);
-      g.prev.setAttribute('x2', t[0]); g.prev.setAttribute('y2', t[1]);
+    // between presses a dashed line shows where the next click's straight line would go; while a
+    // curve is dragged it shows the curve's handle instead
+    var showPrev = !!hover && !stroke, cd = stroke && drag.curve ? drag : null;
+    if (cd) {
+      g.prev.setAttribute('d', 'M' + cd.h2 + 'L' + cd.h);
+      showPrev = true;
+    } else if (showPrev) {
+      // after a curve point the next click's line bends along that point's handle
+      var l = lassoLast(), t = lasso.hot ? s : hover, lh = lastHandle();
+      g.prev.setAttribute('d', lh ? 'M' + l + 'C' + lh + ' ' + t + ' ' + t : 'M' + l + 'L' + t);
     }
     g.prev.style.display = showPrev ? '' : 'none';
+    // the projection: where the curve goes on past its curve point, while it is dragged and until
+    // the next point is placed
+    drawProjection(g.proj, cd ? cd.bz : stroke ? null : lasso.segs[lasso.segs.length - 1].bz);
     drawPiece();
     setCursor();
     scaleLasso();
+  }
+  /* The curve carried on past B: the same cubic for t from 1 to 1 + PROJ_T. It leaves B along the
+     handle at the same speed as the next part will, so a longer handle shows a longer sweep. It
+     fades out along its length. */
+  var PROJ_T = 0.6, PROJ_PIECES = 8;
+  function drawProjection(gp, bz) {
+    while (gp.firstChild) gp.removeChild(gp.firstChild);
+    if (!bz) return;
+    var A = bz[0], P1 = bz[1], P2 = bz[2], B = bz[3], per = 4, n = PROJ_PIECES * per, q = [];
+    for (var k = 0; k <= n; k++) {
+      var t = 1 + PROJ_T * k / n, u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, e = t * t * t;
+      q.push([a * A[0] + b * P1[0] + c * P2[0] + e * B[0], a * A[1] + b * P1[1] + c * P2[1] + e * B[1]]);
+    }
+    for (var j = 0; j < PROJ_PIECES; j++) {
+      var pl = document.createElementNS(SVGNS, 'polyline');
+      pl.setAttribute('points', q.slice(j * per, (j + 1) * per + 1).map(String).join(' '));
+      pl.style.opacity = (0.9 * (1 - j / PROJ_PIECES)).toFixed(2);
+      gp.appendChild(pl);
+    }
   }
   function scaleLasso() {
     var z = S.view.z;
@@ -1857,6 +1883,7 @@
       g.ants.style.strokeDasharray = (4 / z) + ' ' + (4 / z);
       g.prev.style.strokeWidth = 1 / z;
       g.prev.style.strokeDasharray = (3 / z) + ' ' + (3 / z);
+      g.proj.style.strokeWidth = 1.5 / z;
       g.ring.style.strokeWidth = 1.5 / z;
       g.ring.setAttribute('r', (lasso.hot ? LASSO_CLOSE : 4) / z);
     }
@@ -1933,11 +1960,14 @@
   }
   function lassoPress(p, e) {
     if (Date.now() - lassoClosedAt < 400) return;   // the second click of a double-click that closed it
-    // Alt+drag merges areas, as the Merge tool does, leaving a lasso being drawn and the selection as
-    // they are; only where Alt+drag joins colours (inside the selection, New mode) does it not
-    if (e.altKey && !altJoins(p, modeOf(e))) { startMerge(p); return; }
+    // Alt+drag merges areas, as the Merge tool does, leaving the selection as it is; inside the
+    // selection in New mode it joins colours, and while a lasso is being drawn it draws a curve
+    if (e.altKey && !lassoOpen() && !altJoins(p, modeOf(e))) { startMerge(p); return; }
     if (lassoOpen()) {
       drag = { mode: 'lasso', sx: e.clientX, sy: e.clientY, down: [r1(p[0]), r1(p[1])], pts: [], moved: false, first: false };
+      // Alt+drag: a curve to the point pressed, its handle pulled out by the drag; pressed on the
+      // start point, the curve closes the loop
+      if (e.altKey) { drag.curve = true; drag.closing = nearLassoStart(drag.down) && lassoCount() >= 3; }
       return;
     }
     var mode = modeOf(e);
@@ -1960,22 +1990,72 @@
     removeLassoEls();
     lasso = { segs: [[r1(p[0]), r1(p[1])]], redo: [], mode: mode, hover: p };
     drag = { mode: 'lasso', sx: e.clientX, sy: e.clientY, down: [r1(p[0]), r1(p[1])], pts: [], moved: false, first: true };
-    lassoChanged(MODE_NAME[mode] + ' started: click for straight lines, hold and drag to draw. Click the start point or press Enter to close.');
+    lassoChanged(MODE_NAME[mode] + ' started: click for straight lines, hold and drag to draw, Alt+drag for curves. Click the start point or press Enter to close.');
   }
   function lassoMove(p, e) {
     lasso.hover = p;
+    if (drag.curve) {
+      lasso.hover = drag.down;   // the start point lights up when the curve would close the loop
+      if (!drag.moved) {
+        if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < LASSO_TAP) { drawLasso(); return; }
+        drag.moved = true;
+      }
+      curveTo(drag, p);
+      drawLasso();
+      return;
+    }
     if (!drag.moved) {
       if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < LASSO_TAP) { drawLasso(); return; }
       drag.moved = true;
       var l0 = lassoLast();
-      if (!drag.first && Math.hypot(drag.down[0] - l0[0], drag.down[1] - l0[1]) * S.view.z >= 2) drag.pts.push(drag.down[0], drag.down[1]);
+      // the stroke joins the last point to where it was pressed: straight, or after a curve point bent
+      // along its handle, as a click there would be
+      if (!drag.first && Math.hypot(drag.down[0] - l0[0], drag.down[1] - l0[1]) * S.view.z >= 2) {
+        var lead = bendToward(drag.down);
+        for (var li = 0; li < lead.length; li++) drag.pts.push(lead[li]);
+      }
     }
     var q = drag.pts, l = q.length ? [q[q.length - 2], q[q.length - 1]] : lassoLast();
     if (Math.hypot(p[0] - l[0], p[1] - l[1]) >= Math.max(0.5, 1.5 / S.view.z)) q.push(r1(p[0]), r1(p[1]));
     drawLasso();
   }
+  /* A curve from the last point to B (the point pressed, or the start point when it closes the loop),
+     pen-tool style: the drag pulls B's handle H out of B, and the curve comes into B from the
+     mirrored side (2B - H), so the next curve leaves B smoothly along H. It leaves the last point
+     along that point's own handle, when it has one (the end of another curve), or else straight. The
+     curve is kept as short straight pieces, fine enough to look smooth at this zoom. */
+  function curveTo(d, H) {
+    var A = lassoLast(), B = d.closing ? lassoStart() : d.down;
+    var P1 = lastHandle() || A, P2 = [2 * B[0] - H[0], 2 * B[1] - H[1]];
+    d.pts = bezierPts(A, P1, P2, B); d.h = [H[0], H[1]]; d.h2 = P2; d.bz = [A, P1, P2, B];
+  }
+  // The handle the lasso's last point has: the end of a curve has one, any other point none.
+  function lastHandle() { var sg = lasso.segs[lasso.segs.length - 1]; return (sg && sg.h) || null; }
+  // A cubic curve from A to B as short straight pieces (A left out), fine enough to look smooth.
+  function bezierPts(A, P1, P2, B) {
+    var len = Math.hypot(P1[0] - A[0], P1[1] - A[1]) + Math.hypot(P2[0] - P1[0], P2[1] - P1[1]) + Math.hypot(B[0] - P2[0], B[1] - P2[1]);
+    var n = Math.max(4, Math.min(2000, Math.ceil(len / Math.max(0.75, 1.5 / S.view.z)))), out = [];
+    for (var k = 1; k <= n; k++) {
+      var t = k / n, u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, e = t * t * t;
+      out.push(r1(a * A[0] + b * P1[0] + c * P2[0] + e * B[0]), r1(a * A[1] + b * P1[1] + c * P2[1] + e * B[1]));
+    }
+    return out;
+  }
+  // A click after a curve point: the line to it leaves along the curve point's handle, and the
+  // clicked point is a corner.
+  function bendToward(C) { var lh = lastHandle(); return lh ? bezierPts(lassoLast(), lh, C, C) : C; }
   function lassoRelease(d, p) {
     if (!lassoOpen()) return;
+    if (d.curve && d.moved) {
+      var seg = d.pts;
+      seg.h = d.h;   // the handle the next curve leaves this point along
+      seg.bz = d.bz;   // its control points, for the projection past it
+      lasso.segs.push(seg);
+      lasso.hover = p || lasso.hover;
+      lassoChanged();
+      if (d.closing) closeLasso();
+      return;
+    }
     if (p) lasso.hover = p;
     if (d.moved) {
       if (d.first) lasso.segs[0] = lasso.segs[0].concat(d.pts);
@@ -1990,7 +2070,7 @@
       }
       var l = lassoLast();
       if (Math.hypot(d.down[0] - l[0], d.down[1] - l[1]) * S.view.z < 2) { drawLasso(); return; }   // same spot again
-      lasso.segs.push(d.down);
+      lasso.segs.push(bendToward(d.down));
       lassoChanged();
     }
   }
@@ -2000,6 +2080,9 @@
     if (!lassoOpen()) return false;
     if (drag && drag.mode === 'lasso') drag = null;
     if (lassoCount() < 3) { status('Add at least three points before closing the lasso'); return false; }
+    // closing after a curve point: the closing line bends along its handle too
+    var s0 = lassoStart(), l0 = lassoLast();
+    if (lastHandle() && (l0[0] !== s0[0] || l0[1] !== s0[1])) lasso.segs.push(bendToward(s0));
     var P = new Uint8Array(S.N), count = 0;
     fillPolygon(lassoPts(), function (p) { P[p] = 1; count++; });
     if (!count) { status('That lasso holds no whole pixel'); return false; }

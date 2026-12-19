@@ -82,9 +82,10 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 ### Drawing
 
 - Click to add straight lines, or hold and drag to draw freehand.
+- **Curves:** after the first point, Alt+drag draws a curve, as with a pen tool. Press where the curve should end and drag: the drag pulls out that point's handle (a dashed line), and the curve bends to it as you drag. The next curve carries on smoothly from there, and so does a click after it: the straight line to the clicked point bends along the handle (the dashed preview shows the bend), and the clicked point is a sharp corner. Closing the loop after a curve bends the same way. A freehand stroke after a curve joins the same way: the line from the curve point to where you press bends along the handle. After a click or a freehand stroke, a curve starts with a sharp corner. A fading line past the curve point (the projection) shows where the curve goes on if the next point carries it smoothly: a longer handle sweeps further before it turns. It shows while you drag and until the next point is placed. Alt+drag from the start point closes the loop with a curve. Alt+click without dragging adds a straight line, like a click.
 - You can let go at any time. The path (marching ants) waits for your next click, with a dashed line showing where it would go.
 - The start point lights up when the cursor is close enough. Click it (or press Enter, or double-click) to close the loop.
-- Ctrl+Z takes back the last click or stroke.
+- Ctrl+Z takes back the last click, stroke or curve.
 - Esc or Ctrl+D throws away a lasso you are drawing.
 - Switching to another tool (by key or button) drops a lasso being drawn and a waiting lasso selection. This is an undo step: Ctrl+Z brings back the Lasso tool with the lasso and the selection as they were, and Ctrl+Shift+Z switches away again.
 - Trace along the middle of the ink so the edge hides under the lines.
@@ -136,10 +137,10 @@ Clicks and drags on parts work in New mode with no keys held. Pan with Space-dra
 
 ### Quick merge with Alt
 
-With the Lasso tool, **Alt+drag** anywhere else merges areas, as the Merge tool does, without leaving the Lasso tool: every area you drag across takes the first one's colour, and the result is locked. A lasso being drawn and a waiting selection stay as they are. The cursor shows the Merge icon while Alt is held.
+With the Lasso tool, **Alt+drag** anywhere else merges areas, as the Merge tool does, without leaving the Lasso tool: every area you drag across takes the first one's colour, and the result is locked. A waiting selection stays as it is. The cursor shows the Merge icon while Alt is held.
 
 - **Inside a waiting selection in New mode,** Alt+drag joins colours inside the selection instead (see above). To merge whole areas there, start the drag outside the selection.
-- **While a lasso is being drawn,** Ctrl+Z first takes back the lasso's own clicks and strokes, then the merge.
+- **While a lasso is being drawn,** Alt+drag draws a curve instead (see [Drawing](#drawing)). Close the lasso first, then merge.
 
 The rules for a waiting selection:
 
