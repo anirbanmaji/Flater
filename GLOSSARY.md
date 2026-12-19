@@ -75,19 +75,27 @@ The slim movable panel that floats over the page while areas are selected, with 
 _Avoid_: Selection bar, widget, toolbar
 
 **Merge**:
-Turning the selected areas, or the areas a Merge-tool drag crosses, into one area with the first one's colour.
+Turning the selected areas, or the areas a Merge-tool drag (or an Alt+drag with the Lasso tool) crosses, into one area with the first one's colour.
 _Avoid_: Combine, join (join is what a speck does)
 
 **Gap line**:
 A line the user draws over a gap so flatting treats it as ink; it is a guide and is never exported.
 _Avoid_: Barrier, guide stroke, wall
 
+**Fill**:
+Filling the area an outline encloses with the fill colour, gaps up to the gap size counting as closed. With a colour an area already has, the fill joins that area; otherwise it makes a new one.
+_Avoid_: Bucket, flood (for the tool)
+
+**Fill colour**:
+The colour the Fill tool uses, chosen in its colour box or taken from an area with Alt-click.
+_Avoid_: Brush colour, paint colour
+
 **Seed**:
-A point the user places inside a small shape that a neighbour swallowed, so it gets an area of its own.
+A point placed inside a small shape so it gets an area of its own. Only older projects have seeds: the Fill tool replaced the Seed tool.
 _Avoid_: Marker, pin
 
 **Eraser**:
-The tool that removes gap lines and seeds.
+The tool that removes gap lines (and seeds in older projects).
 _Avoid_: Using "erase" to mean removing an area
 
 ## The lasso
@@ -117,15 +125,15 @@ Where a lasso selection overlaps one area, taken as one connected piece; the sel
 _Avoid_: Intersection, overlap, section
 
 **Fill**:
-Something done to a lasso selection: fill all (left-click), fill a part (right-click), extend (right-drag) or join parts (Shift+right-drag).
+Something done to a lasso selection: fill a part (click), extend (drag), join parts (Alt+drag) or fill all (right-click).
 _Avoid_: Paint, apply
 
 **Extend**:
-A fill that grows the area where a right-drag starts over the parts the drag crosses, keeping its colour.
+A fill that grows the area where a drag starts over every colour the drag crosses, keeping its colour. A crossed colour is taken in every part of the selection that has it, not only the part crossed.
 _Avoid_: Spread, flood, merge (inside the lasso)
 
 **Join parts**:
-A fill that makes the parts a Shift+right-drag crosses, the first one included, into one new area with a new colour.
+A fill that makes every colour an Alt+drag crosses, the first one included, into one new area with a new colour, taking each colour in every part of the selection that has it.
 _Avoid_: Merge (that works on whole areas), gather
 
 ## Locking
@@ -151,7 +159,7 @@ Turning a locked area back into generated areas, dropping the merges and lassos 
 _Avoid_: Release, unfreeze
 
 **Re-flat**:
-Working a locked area out again from flatting after a gap line, seed or eraser stroke inside it, then locking the pieces again.
+Working a locked area out again from flatting after a gap line or eraser stroke inside it, then locking the pieces again.
 _Avoid_: Relock (for the whole process), regenerate
 
 **Lasso-made area**:

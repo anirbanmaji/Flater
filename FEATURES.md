@@ -40,17 +40,17 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 - **Views:** Flat + original ink, Flat, Clean ink and Original. Ink opacity sets how strongly the ink shows over the flat. Keys: A Flat + original ink, F Flat, C Clean ink, O Original. The status bar names the view.
   - **Tap** a view key to switch to that view.
   - **Hold** it (300 ms or longer) to see that view only while the key is down. Letting go brings back the view you had; while you hold, its button has a dashed outline. Tools, a lasso being drawn and a waiting selection carry on as they were, so you can hold C in the middle of a lasso to see the flat without ink.
-- **Guides:** gap lines and seeds can be hidden with **Show gap lines and seeds**.
+- **Guides:** gap lines can be hidden with **Show gap lines**.
 
 ## Fixing by hand
 
 | Tool | Key | Use |
 |---|---|---|
 | Pick | V | Click to find an area's colour; drag to pan. Shift-click more areas, then press **Merge**, Enter or Ctrl+E to make them one colour. The first area picked keeps its colour, and the merged area is locked and left selected. |
-| Merge | M | Drag across areas that should be one colour. The result is locked, and nothing is left selected. |
+| Merge | M | Drag across areas that should be one colour. The result is locked, and nothing is left selected. With the Lasso tool, Alt+drag does the same (see [Quick merge with Alt](#quick-merge-with-alt)). |
 | Gap line | B | Draw over a break in an outline. Areas re-split along the line. Gap lines are guides only and are never exported. |
-| Erase | E | Remove gap lines and seeds. |
-| Seed | S | Click inside a small area that was swallowed by a neighbour to give it its own colour. |
+| Erase | E | Remove gap lines. |
+| Fill | G | Click on the paper inside an outline to fill the area it encloses with the fill colour. See below. |
 | Lasso | L | Outline any shape to make new areas (see [The lasso](#the-lasso)). |
 
 - **Brush size:** the Brush size slider, or `[` and `]`, sets the width of gap lines and the eraser. The slider shows only with Gap line or Erase chosen.
@@ -58,11 +58,25 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 - **Merges survive changes:** merges are remembered by position, so they survive when you change settings or add gap lines.
 - **Cursors:** each tool has its own cursor on the page.
   - Merge: a crosshair with two circles.
-  - Seed: a crosshair with a seed.
-  - Lasso: a crosshair with a loop, with +, − or × for the add, subtract and intersect modes. It becomes a paint bucket over a selection, where a click fills.
+  - Fill: a crosshair with a paint bucket; an eyedropper while Alt is held; a no-entry sign over the ink.
+  - Lasso: a crosshair with a loop, with +, − or × for the add, subtract and intersect modes. It becomes a paint bucket over a selection, where a click fills a part.
   - Gap line: a solid ring the size of the brush, with a red pencil.
   - Erase: a dashed ring the size of the brush, with an eraser.
 
+
+## Fill tool
+
+- **What it fills:** click on the paper inside an outline and the whole area it encloses fills, out to the middle of its lines (as the flats do). Gaps in the outline up to **Close gaps up to** count as closed, so it uses the same gap size as flatting. A small area closed all round fills on its own even when flatting let a neighbour swallow it.
+- **Preview:** pointing at the page shows what a click would fill, tinted in the fill colour with marching ants. Over the ink the cursor shows a no-entry sign and nothing fills.
+- **Fill colour:** the colour box under the tools.
+  - Click the swatch to choose any colour. **New** picks a colour no area uses yet. **Alt-click** an area on the page to take its colour.
+  - If an area already has the colour, the fill **joins that area**; otherwise it makes a **new area**. The note under the box says which.
+  - The colour stays after a fill, so the next fill joins the same area: press **New** or pick another colour for a separate area.
+  - Pure black and white are nudged by one shade, so they stay ink and paper.
+- **Locked:** a filled area is locked, like a lasso fill. It is cut out of any locked area under it, and its shape never changes with the sliders.
+- **Leaks:** a fill always happens. If it leaks through a gap wider than the gap size, Ctrl+Z, then draw a gap line over the gap (or raise Close gaps up to).
+- **Pan:** drag to pan, as with Pick.
+- **Seeds:** the Seed tool is gone; Fill replaces it. Seeds in older projects still work, show with the gap lines, and the eraser still removes them.
 ## The lasso
 
 ### Drawing
@@ -96,23 +110,31 @@ The bar always lights the mode the next lasso will use: it follows the keys whil
 - **What counts as the selection:** a lasso selection, or the areas selected with Pick or Shift-click (whole areas). Once a mode lasso changes selected areas, the result is a lasso selection: Merge, Lock and Name work only on whole selected areas, so finish a lasso selection with a fill.
 - **Nothing selected:** Add works like New. Subtract and Intersect do not start, and the status bar says why.
 - **Nothing left:** when a subtract or intersect leaves nothing, the selection is dropped and the status bar says so. Ctrl+Z brings it back.
-- **Cursor:** the lasso shows +, − or × for Add, Subtract and Intersect, from the bar or the keys held. A lasso being drawn keeps its sign. In New mode the cursor is a paint bucket over a selection, because a click there fills. Subtract or Intersect with nothing selected shows a "not allowed" cursor.
-- **Inside the selection:** in New mode with no keys held, a click fills (see below). In any other mode, or with a key held, a click there starts a lasso. Right-click fills work in every mode.
+- **Cursor:** the lasso shows +, − or × for Add, Subtract and Intersect, from the bar or the keys held. A lasso being drawn keeps its sign. In New mode the cursor is a paint bucket over a selection, because a click there fills a part. Subtract or Intersect with nothing selected shows a "not allowed" cursor.
+- **Inside the selection:** in New mode with no keys held, a click or drag fills parts (see below). In any other mode, or with Shift or Ctrl held, a click there starts a lasso. A right-click fills the whole selection in every mode.
 
 ### Filling
 
 With the Lasso tool, the part under the cursor lights up over the selection:
 
-- **Left-click inside:** the whole selection becomes one new area with a colour no other area uses, and the selection is done.
-- **Right-click a part:** just that part (where the selection overlaps the area under the cursor) becomes a new area with its own colour. If the selection crosses the same area twice, only the piece you click is filled.
-- **Right-drag from an area:** that area grows over the parts you drag across and keeps its colour.
-- **Shift+right-drag across parts:** every part you cross, the one you start on included, becomes one new area with a new colour. Parts of a selection and of its islands can be joined this way. Nothing outside the selection changes. Shift+right-click without moving works like right-click.
+- **Click a part:** just that part (where the selection overlaps the area under the cursor) becomes a new area with its own colour. If the selection crosses the same area twice, only the piece you click is filled.
+- **Drag from an area:** that area grows over every colour you drag across and keeps its colour. A colour you cross is taken everywhere it is inside the selection, not only the piece you cross; outside the selection it stays as it was.
+- **Alt+drag across colours:** every colour you cross, the one you start on included, becomes one new area with a new colour. As with a drag, each colour is taken everywhere it is inside the selection. Parts of a selection and of its islands can be joined this way. Nothing outside the selection changes. Alt+click without moving works like a click.
+- **Right-click inside:** the whole selection becomes one new area with a colour no other area uses, and the selection is done. This works in every mode. A right-drag does nothing.
+
+Clicks and drags on parts work in New mode with no keys held. Pan with Space-drag or middle-drag.
+
+### Quick merge with Alt
+
+With the Lasso tool, **Alt+drag** anywhere else merges areas, as the Merge tool does, without leaving the Lasso tool: every area you drag across takes the first one's colour, and the result is locked. A lasso being drawn and a waiting selection stay as they are. The cursor shows the Merge icon while Alt is held.
+
+- **Inside a waiting selection in New mode,** Alt+drag joins colours inside the selection instead (see above). To merge whole areas there, start the drag outside the selection.
+- **While a lasso is being drawn,** Ctrl+Z first takes back the lasso's own clicks and strokes, then the merge.
 
 The rules for a waiting selection:
 
-- It keeps waiting after a right-click, a right-drag or a Shift+right-drag, so you can fill several parts.
+- It keeps waiting after a click, a drag or an Alt+drag on parts, so you can fill several parts.
 - Press Enter or Esc when done. A plain click outside it starts a new lasso, which replaces it when it closes.
-- Right-drag outside the selection still pans.
 - Every fill is locked. If a fill cuts a generated area in two, the smaller piece gets its own colour (or joins a neighbour when it is below **Smallest area**).
 - If a fill cuts a locked area, only the filled part changes: the rest keeps its colour and name and stays one locked area, even in several pieces.
 
@@ -132,7 +154,7 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
   - After a merge, Ctrl+Z first moves the area back to the generated colours, still merged; a second Ctrl+Z undoes the merge.
   - Ctrl+Z after a lasso fill takes the fill back.
 - **Changing a locked area:** merge it with other areas to grow it, or use the lasso to cut a new area out of it or grow it. Only what you change changes: nothing in a locked area is worked out again by itself.
-- **Re-flatting:** a gap line, seed or eraser stroke inside a locked area re-flats just that area with the next flat and locks the pieces again. The piece covering most of it keeps its colour. An area made or grown with the lasso, or merged with one, is not changed by a gap line.
+- **Re-flatting:** a gap line or eraser stroke inside a locked area re-flats just that area with the next flat and locks the pieces again. The piece covering most of it keeps its colour. An area made or grown with the lasso or the Fill tool, or merged with one, is not changed by a gap line.
 - **Unlock:** click the lock next to its code in the colour list, or select it and press K. It goes back to the generated colours without the merges and lassos that made it, so it is worked out from scratch.
 - **Saved with the project:** locks reopen exactly as they were.
 
@@ -173,7 +195,7 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
 
 | Key | Does |
 |---|---|
-| V, M, B, E, S, L | Pick, Merge, Gap line, Erase, Seed, Lasso |
+| V, M, B, E, G, L | Pick, Merge, Gap line, Erase, Fill, Lasso |
 | Space-drag or middle-drag | Pan |
 | Scroll / Shift + scroll | Scroll up and down / sideways |
 | Ctrl + scroll, or pinch | Zoom |

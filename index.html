@@ -69,12 +69,12 @@
         <button class="tool" data-tool="pick" title="Pick (V): click an area to find its colour. Drag to pan."><b>V</b>Pick</button>
         <button class="tool" data-tool="merge" title="Merge (M): drag across areas to give them one colour"><b>M</b>Merge</button>
         <button class="tool" data-tool="barrier" title="Gap line (B): draw where an outline is broken; areas split along it"><b>B</b>Gap line</button>
-        <button class="tool" data-tool="erase" title="Erase (E): remove gap lines and seeds"><b>E</b>Erase</button>
-        <button class="tool" data-tool="seed" title="Seed (S): click inside an area that was swallowed to give it its own colour"><b>S</b>Seed</button>
-        <button class="tool" data-tool="lasso" title="Lasso (L): click for straight lines, hold and drag to draw; click the start point to close it into a selection, then click inside to fill it"><b>L</b>Lasso</button>
+        <button class="tool" data-tool="erase" title="Erase (E): remove gap lines"><b>E</b>Erase</button>
+        <button class="tool" data-tool="fill" title="Fill (G): click inside an outline to fill the area it encloses with the fill colour"><b>G</b>Fill</button>
+        <button class="tool" data-tool="lasso" title="Lasso (L): click for straight lines, hold and drag to draw; click the start point to close it into a selection, then click a part to fill it or right-click to fill it all"><b>L</b>Lasso</button>
       </div>
       <div class="lasso-modes" id="lassoModes" role="radiogroup" aria-label="Lasso mode" hidden>
-        <button type="button" data-mode="new" title="New: the lasso becomes the selection, replacing it. A click inside the selection fills it."><b>&#9711;</b>New<small>no key</small></button>
+        <button type="button" data-mode="new" title="New: the lasso becomes the selection, replacing it. A click inside the selection fills the part under it."><b>&#9711;</b>New<small>no key</small></button>
         <button type="button" data-mode="add" title="Add: the lasso is added to the selection (or hold Shift at its first click)"><b>+</b>Add<small>Shift</small></button>
         <button type="button" data-mode="sub" title="Subtract: the lasso is cut out of the selection (or hold Ctrl at its first click)"><b>&minus;</b>Subtract<small>Ctrl</small></button>
         <button type="button" data-mode="and" title="Intersect: only where the lasso overlaps the selection stays selected (or hold Ctrl+Shift at its first click)"><b>&times;</b>Intersect<small>Ctrl+Shift</small></button>
@@ -82,6 +82,10 @@
       <div class="param" id="brushParam" hidden>
         <div class="row"><label for="brush">Brush size</label><span><input type="number" class="num" id="brushNum" min="1" max="60"> px</span></div>
         <input type="range" id="brush" min="1" max="60" step="1">
+      </div>
+      <div class="param" id="fillParam" hidden>
+        <div class="row"><label for="fillColor">Fill colour</label><span class="fill-pick"><input type="color" id="fillColor" value="#ffd400"><code id="fillHex"></code><button type="button" id="fillNew" class="btn" title="Pick a colour no area uses yet">New</button></span></div>
+        <p class="hint"><span id="fillNote"></span> Alt-click an area to use its colour.</p>
       </div>
     </section>
 
@@ -97,7 +101,7 @@
         <div class="row"><label for="inkOpacity">Ink opacity</label><output id="inkOpacityOut">100%</output></div>
         <input type="range" id="inkOpacity" min="0" max="100" step="1" value="100">
       </div>
-      <label class="check"><input type="checkbox" id="showGuides" checked> Show gap lines and seeds</label>
+      <label class="check"><input type="checkbox" id="showGuides" checked> Show gap lines</label>
     </section>
   </aside>
 

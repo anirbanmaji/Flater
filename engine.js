@@ -336,6 +336,111 @@ function FlatEngine() {
    * opts: { threshold, gapRadius, minRegion, solidThickness, thinLine, openMerge,
    *         barrier: Uint8Array|null, seeds: [[x,y],...] }
    */
+  // The ink without lines thinner than thinLine (hatching, texture): what outlines are made of.
+  function structuralInk(ink, w, h, thinLine) {
+    var N = w * h, i, tr = thinLine / 2, depthT = sqDistTo(ink, w, h, 0), core = new Uint8Array(N);
+    for (i = 0; i < N; i++) core[i] = depthT[i] > tr * tr ? 1 : 0;
+    var dc = sqDistTo(core, w, h, 1), rr = (tr + 0.75) * (tr + 0.75), struct = new Uint8Array(N);
+    for (i = 0; i < N; i++) struct[i] = ink[i] && dc[i] <= rr ? 1 : 0;
+    return struct;
+  }
+
+  // Grow the labelled seeds through the paper (seg = 0), deepest pixels first (dW = squared distance
+  // to ink), so two seeds meet at the narrowest point between them.
+  function floodPaper(labels, seg, dW, w, h) {
+    var N = w * h, i, j, x;
+    var LMAX = 8191, head = new Int32Array(LMAX + 1).fill(-1), tail = new Int32Array(LMAX + 1).fill(-1), next = new Int32Array(N);
+    var cur = 0, lv;
+    for (i = 0; i < N; i++) {
+      if (labels[i] && !seg[i]) {
+        lv = Math.sqrt(dW[i]) * 2 | 0; if (lv > LMAX) lv = LMAX;
+        next[i] = -1;
+        if (tail[lv] < 0) head[lv] = i; else next[tail[lv]] = i;
+        tail[lv] = i;
+        if (lv > cur) cur = lv;
+      }
+    }
+    while (cur >= 0) {
+      i = head[cur];
+      if (i < 0) { cur--; continue; }
+      head[cur] = next[i]; if (head[cur] < 0) tail[cur] = -1;
+      var lab = labels[i]; x = i % w;
+      for (var k = 0; k < 4; k++) {
+        if (k === 0) { if (x === 0) continue; j = i - 1; }
+        else if (k === 1) { if (x === w - 1) continue; j = i + 1; }
+        else if (k === 2) { j = i - w; if (j < 0) continue; }
+        else { j = i + w; if (j >= N) continue; }
+        if (labels[j] || seg[j]) continue;
+        labels[j] = lab;
+        lv = Math.sqrt(dW[j]) * 2 | 0; if (lv > cur) lv = cur;
+        next[j] = -1;
+        if (tail[lv] < 0) head[lv] = j; else next[tail[lv]] = j;
+        tail[lv] = j;
+      }
+    }
+    head = tail = next = null;
+  }
+
+  // Grow the labels ring by ring (alternating 4/8 neighbourhoods) into the unlabelled pixels, so areas
+  // meet halfway under the ink lines; at most maxRings rings. onEmpty runs when nothing can grow at all.
+  function growIntoInk(labels, w, h, fa, maxRings, onEmpty) {
+    var N = w * h, i, x, fb = new Int32Array(N), fn = 0, nn, ring = 0;
+    for (i = 0; i < N; i++) {
+      if (!labels[i]) continue;
+      x = i % w;
+      if ((x > 0 && !labels[i - 1]) || (x < w - 1 && !labels[i + 1]) || (i >= w && !labels[i - w]) || (i + w < N && !labels[i + w])) fa[fn++] = i;
+    }
+    if (fn === 0 && onEmpty) onEmpty();
+    while (fn && ring < maxRings) {
+      nn = 0;
+      var eight = (ring & 1) === 1;
+      for (var f = 0; f < fn; f++) {
+        i = fa[f]; var lab2 = labels[i]; x = i % w;
+        var l = x > 0, rgt = x < w - 1, up = i >= w, dn = i + w < N;
+        if (l && !labels[i - 1]) { labels[i - 1] = lab2; fb[nn++] = i - 1; }
+        if (rgt && !labels[i + 1]) { labels[i + 1] = lab2; fb[nn++] = i + 1; }
+        if (up && !labels[i - w]) { labels[i - w] = lab2; fb[nn++] = i - w; }
+        if (dn && !labels[i + w]) { labels[i + w] = lab2; fb[nn++] = i + w; }
+        if (eight) {
+          if (l && up && !labels[i - w - 1]) { labels[i - w - 1] = lab2; fb[nn++] = i - w - 1; }
+          if (rgt && up && !labels[i - w + 1]) { labels[i - w + 1] = lab2; fb[nn++] = i - w + 1; }
+          if (l && dn && !labels[i + w - 1]) { labels[i + w - 1] = lab2; fb[nn++] = i + w - 1; }
+          if (rgt && dn && !labels[i + w + 1]) { labels[i + w + 1] = lab2; fb[nn++] = i + w + 1; }
+        }
+      }
+      var tmp = fa; fa = fb; fb = tmp; fn = nn; ring++;
+    }
+  }
+
+  /* Enclosed areas, for the Fill tool: every patch of paper walled in by ink, gaps in the walls up to
+     2 * gapRadius wide counting as closed, out to the middle of the ink lines around it. The same as
+     segment() steps 1-6, but nothing is merged or dropped afterwards, and paper the flood never reached
+     (a small area closed all round) is an area of its own. Lines are shared out up to solidThickness / 2
+     deep, so solid blacks stay out of it. Returns { labels: pixel -> area (0 = none), n: number of
+     areas, seg: pixel -> 1 on the ink and gap lines }. */
+  function enclosedAreas(gray, w, h, opts) {
+    var N = w * h, i;
+    var ink = new Uint8Array(N), thrV = opts.threshold;
+    for (i = 0; i < N; i++) ink[i] = gray[i] < thrV ? 1 : 0;
+    var struct = opts.thinLine > 0 ? structuralInk(ink, w, h, opts.thinLine) : ink;
+    var barrier = opts.barrier, seg = new Uint8Array(N);
+    for (i = 0; i < N; i++) seg[i] = struct[i] | (barrier ? barrier[i] : 0);
+    var dW = sqDistTo(seg, w, h, 1);
+    var labels = new Int32Array(N), stack = new Int32Array(N);
+    var r = Math.max(0, opts.gapRadius), r2 = r * r, mask = new Uint8Array(N);
+    for (i = 0; i < N; i++) mask[i] = !seg[i] && dW[i] > r2 ? 1 : 0;
+    var sizes = components(mask, w, h, labels, 1, stack);
+    var minSeed = Math.max(4, opts.minSeed || Math.round(opts.minRegion * 0.08));
+    for (i = 0; i < N; i++) if (labels[i] && sizes[labels[i] - 1] < minSeed) labels[i] = 0;
+    floodPaper(labels, seg, dW, w, h);
+    // paper the flood never reached is closed all round: each piece is an area of its own
+    for (i = 0; i < N; i++) mask[i] = !labels[i] && !seg[i] ? 1 : 0;
+    var n = sizes.length + components(mask, w, h, labels, sizes.length + 1, stack).length;
+    var st = opts.solidThickness > 0 ? Math.ceil(opts.solidThickness / 2) + 1 : Infinity;
+    growIntoInk(labels, w, h, stack, st, null);
+    return { labels: labels, n: n, seg: seg };
+  }
+
   function segment(gray, w, h, opts, progress) {
     var N = w * h, i, j, x, t0 = Date.now(), timings = {};
     var prog = progress || function () {};
@@ -350,11 +455,7 @@ function FlatEngine() {
     var struct = ink;
     if (opts.thinLine > 0) {
       prog('Ignoring thin lines', 0.06);
-      var tr = opts.thinLine / 2, depthT = sqDistTo(ink, w, h, 0), core = new Uint8Array(N);
-      for (i = 0; i < N; i++) core[i] = depthT[i] > tr * tr ? 1 : 0;
-      var dc = sqDistTo(core, w, h, 1), rr = (tr + 0.75) * (tr + 0.75);
-      struct = new Uint8Array(N);
-      for (i = 0; i < N; i++) struct[i] = ink[i] && dc[i] <= rr ? 1 : 0;
+      struct = structuralInk(ink, w, h, opts.thinLine);
       mark('thin');
     }
 
@@ -410,36 +511,7 @@ function FlatEngine() {
 
     // 5. watershed through the paper, deepest first
     prog('Flooding regions', 0.4);
-    var LMAX = 8191, head = new Int32Array(LMAX + 1).fill(-1), tail = new Int32Array(LMAX + 1).fill(-1), next = new Int32Array(N);
-    var cur = 0, lv;
-    for (i = 0; i < N; i++) {
-      if (labels[i] && !seg[i]) {
-        lv = Math.sqrt(dW[i]) * 2 | 0; if (lv > LMAX) lv = LMAX;
-        next[i] = -1;
-        if (tail[lv] < 0) head[lv] = i; else next[tail[lv]] = i;
-        tail[lv] = i;
-        if (lv > cur) cur = lv;
-      }
-    }
-    while (cur >= 0) {
-      i = head[cur];
-      if (i < 0) { cur--; continue; }
-      head[cur] = next[i]; if (head[cur] < 0) tail[cur] = -1;
-      var lab = labels[i]; x = i % w;
-      for (var k = 0; k < 4; k++) {
-        if (k === 0) { if (x === 0) continue; j = i - 1; }
-        else if (k === 1) { if (x === w - 1) continue; j = i + 1; }
-        else if (k === 2) { j = i - w; if (j < 0) continue; }
-        else { j = i + w; if (j >= N) continue; }
-        if (labels[j] || seg[j]) continue;
-        labels[j] = lab;
-        lv = Math.sqrt(dW[j]) * 2 | 0; if (lv > cur) lv = cur;
-        next[j] = -1;
-        if (tail[lv] < 0) head[lv] = j; else next[tail[lv]] = j;
-        tail[lv] = j;
-      }
-    }
-    head = tail = next = null;
+    floodPaper(labels, seg, dW, w, h);
     mark('flood');
 
     // 6. fill under the ink.
@@ -452,33 +524,7 @@ function FlatEngine() {
     for (i = 0; i < N; i++) pmask[i] = !labels[i] && !seg[i] ? 1 : 0;
     var nPockets = components(pmask, w, h, pk, 1, stack).length;
     pmask = null;
-    var fa = stack, fb = new Int32Array(N), fn = 0, nn, ring = 0;
-    for (i = 0; i < N; i++) {
-      if (!labels[i]) continue;
-      x = i % w;
-      if ((x > 0 && !labels[i - 1]) || (x < w - 1 && !labels[i + 1]) || (i >= w && !labels[i - w]) || (i + w < N && !labels[i + w])) fa[fn++] = i;
-    }
-    if (fn === 0 && maxLabel === 0) { labels.fill(1); maxLabel = 1; }
-    while (fn) {
-      nn = 0;
-      var eight = (ring & 1) === 1;
-      for (var f = 0; f < fn; f++) {
-        i = fa[f]; var lab2 = labels[i]; x = i % w;
-        var l = x > 0, rgt = x < w - 1, up = i >= w, dn = i + w < N;
-        if (l && !labels[i - 1]) { labels[i - 1] = lab2; fb[nn++] = i - 1; }
-        if (rgt && !labels[i + 1]) { labels[i + 1] = lab2; fb[nn++] = i + 1; }
-        if (up && !labels[i - w]) { labels[i - w] = lab2; fb[nn++] = i - w; }
-        if (dn && !labels[i + w]) { labels[i + w] = lab2; fb[nn++] = i + w; }
-        if (eight) {
-          if (l && up && !labels[i - w - 1]) { labels[i - w - 1] = lab2; fb[nn++] = i - w - 1; }
-          if (rgt && up && !labels[i - w + 1]) { labels[i - w + 1] = lab2; fb[nn++] = i - w + 1; }
-          if (l && dn && !labels[i + w - 1]) { labels[i + w - 1] = lab2; fb[nn++] = i + w - 1; }
-          if (rgt && dn && !labels[i + w + 1]) { labels[i + w + 1] = lab2; fb[nn++] = i + w + 1; }
-        }
-      }
-      var tmp = fa; fa = fb; fb = tmp; fn = nn; ring++;
-    }
-    fb = null;
+    growIntoInk(labels, w, h, stack, Infinity, function () { if (maxLabel === 0) { labels.fill(1); maxLabel = 1; } });
     if (nPockets) {
       // count each pocket's pixels per area, then hand the whole pocket to the biggest share
       var share = new Array(nPockets + 1), owner = new Int32Array(nPockets + 1);
@@ -517,6 +563,7 @@ function FlatEngine() {
   return {
     VERSION: 2,           // bump when a change alters the areas or colours for the same input
     segment: segment,
+    enclosedAreas: enclosedAreas,
     otsu: otsu,
     enforceConnectivity: enforceConnectivity,
     assignColors: assignColors,

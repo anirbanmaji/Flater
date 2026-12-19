@@ -396,6 +396,7 @@
     renderFlat();
     renderPalette();
     renderHighlight();
+    if (S.tool === 'fill') updateFillNote();
   }
 
   // Even-odd fill of a polygon (flat [x0, y0, x1, y1, ...] in image pixels), by pixel centres.
@@ -973,6 +974,10 @@
     });
     $$('#overlay .seedmark').forEach(function (n) { n.setAttribute('r', 5 / z); n.style.strokeWidth = 1.5 / z; });
     $$('#overlay .mergepath').forEach(function (n) { n.style.strokeWidth = 3 / z; });
+    $$('#overlay .svg-fillprev').forEach(function (n) {
+      n.style.strokeWidth = 1.5 / z;
+      if (n.classList.contains('ants')) n.style.strokeDasharray = (4 / z) + ' ' + (4 / z);
+    });
     scaleLasso();
     var bc = $('#overlay .brushcur'); if (bc) { bc.style.strokeWidth = 1 / z; if (bc.classList.contains('erase')) bc.style.strokeDasharray = (3 / z) + ' ' + (2 / z); }
   }
@@ -1270,9 +1275,9 @@
     pick: 'Click an area to highlight its colour in the list. Shift-click more areas, then press Enter or Ctrl+E to make them one colour; merged areas are locked. K locks or unlocks the selection (or click the lock beside a colour in the list): locked areas keep their shape and colour whatever the sliders do. Ctrl+D deselects. Drag, middle-drag or hold Space to pan. Scroll to move up and down, Shift + scroll to move sideways, Ctrl + scroll to zoom.',
     merge: 'Drag across areas that should be one colour. Every area the stroke touches is merged into the first one.',
     barrier: 'Draw over a break in an outline. Areas re-split along the line. The line is a guide only; it is not exported.',
-    erase: 'Drag over gap lines or seeds to remove them.',
-    seed: 'Click inside an area that got swallowed by its neighbour to give it its own colour. Use with a gap line if it leaks.',
-    lasso: 'Click to add straight lines; hold and drag to draw freehand. Click the start point when it lights up (or press Enter, or double-click) to close it: it becomes the selection. To add to, subtract from or intersect with the selection instead, pick the mode in the bar under the tools, or hold Shift, Ctrl or Ctrl+Shift at the first click; selected areas count too. Then left-click inside to fill it all with a new colour, right-click a part to fill just that part, right-drag from an area to extend it, or Shift+right-drag to make the parts you cross one new area. Enter or Esc when done; Ctrl+Z steps back.'
+    erase: 'Drag over gap lines to remove them.',
+    fill: 'Click on the paper inside an outline to fill the area it encloses, out to the middle of its lines. Gaps in the outline up to Close gaps up to count as closed, so pointing shows what a click would fill. The fill uses the colour in the box under the tools: if an area already has that colour, the fill joins it; otherwise it makes a new area. New picks a colour no area uses, and Alt-click takes an area\'s colour. Filled areas are locked. Drag to pan; if a fill leaks through a wider gap, Ctrl+Z and draw a gap line over it.',
+    lasso: 'Click to add straight lines; hold and drag to draw freehand. Click the start point when it lights up (or press Enter, or double-click) to close it: it becomes the selection. To add to, subtract from or intersect with the selection instead, pick the mode in the bar under the tools, or hold Shift, Ctrl or Ctrl+Shift at the first click; selected areas count too. Then, in New mode, click a part inside it to fill just that part, drag from an area to extend it over the colours you cross (every piece of them inside the selection), or Alt+drag to make the colours you cross one new area. Right-click inside fills it all with a new colour, in any mode. Alt+drag anywhere else merges areas, as the Merge tool does, and keeps the lasso and the selection. Enter or Esc when done; Ctrl+Z steps back.'
   };
   /* Canvas cursors: a crosshair (or, for the brush tools, a small centre mark inside the brush ring)
      with a badge for the tool, so every tool looks different on the page. */
@@ -1292,8 +1297,8 @@
     return {
       // two overlapping areas
       merge: make(cross, halo('<circle cx="20.5" cy="24" r="5" fill="#ffd400" stroke="#000"/>') + halo('<circle cx="26" cy="24" r="5" fill="#ffd400" fill-opacity=".55" stroke="#000"/>'), 'crosshair'),
-      // a seed with a leaf
-      seed: make(cross, halo('<circle cx="23" cy="26" r="4.5" fill="#22d36b" stroke="#000"/>') + halo('<path d="M23.5 21.5c0-3.5 2.5-5 6-5c0 3.5-2.5 5-6 5z" fill="#22d36b" stroke="#000"/>'), 'crosshair'),
+      // an eyedropper: Alt-click with the Fill tool takes an area's colour
+      dropper: make(cross, halo('<path d="M16 30.5l1-3 8-8 2 2-8 8z" fill="#fff" stroke="#000"/>') + halo('<path d="M23.5 18.5l2-2 1.5 1.5 2-2a1.8 1.8 0 0 1 2.5 2.5l-2 2 1.5 1.5-2 2z" fill="#000" stroke="#000"/>'), 'crosshair'),
       // a rope loop; with + (add), − (subtract) or × (intersect) for the lasso modes
       lasso_add: make(cross, sign('M26 2v9M21.5 6.5h9') + loop, 'crosshair'),
       lasso_sub: make(cross, sign('M21.5 6.5h9') + loop, 'crosshair'),
@@ -1312,12 +1317,14 @@
     var t = S.tool;
     if (t === 'pick') return 'default';
     if (t === 'lasso') {
+      if (mods.alt && !altJoins(hoverPt, heldMode() || 'new')) return CUR.merge;
       if (lassoOpen()) return lasso.hot ? 'pointer' : lasso.mode === 'new' ? CUR.lasso : CUR['lasso_' + lasso.mode];
       var mode = heldMode() || lassoMode;
       if (mode === 'new') return insideBase(hoverPt) ? CUR.fill : CUR.lasso;
       if ((mode === 'sub' || mode === 'and') && !hasBase()) return 'not-allowed';
       return CUR['lasso_' + mode];
     }
+    if (t === 'fill') return mods.alt ? CUR.dropper : pixelAt(hoverPt) >= 0 && !fillAreaAt(hoverPt) ? 'not-allowed' : CUR.fill;
     return CUR[t] || 'crosshair';
   }
   function setCursor() { vp.style.cursor = toolCursor(); updateModeBar(); }
@@ -1334,6 +1341,9 @@
     S.tool = t;
     $$('.tool').forEach(function (b) { b.classList.toggle('on', b.dataset.tool === t); });
     $('#brushParam').hidden = !(t === 'barrier' || t === 'erase');   // only these two draw with a brush
+    $('#fillParam').hidden = t !== 'fill';
+    if (t === 'fill') { if (!fillColor && S.colors) setFillColor(freshColor(allColors(), [])); else updateFillNote(); }
+    drawFillPreview();
     setCursor();
     updateBrushCursor();
     if (dropped) status(dropped + ' dropped: Ctrl+Z brings it back');
@@ -1452,15 +1462,13 @@
     vp.focus();
     var p = imgPt(e);
     try { vp.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
-    if (e.button === 2 && !spaceDown && S.tool === 'lasso' && !lassoOpen() && insideBase(p) && ensureRegion()) {
-      // right-click a part of the selection, right-drag from one area across others, or
-      // Shift+right-drag across parts to make them one new area
-      drag = { mode: 'lassoR', sx: e.clientX, sy: e.clientY, moved: false, pt: p, A: S.labels[pixelAt(p)], gather: e.shiftKey, pieces: [], ids: new Set(), path: [p], last: p };
-      if (drag.gather) { var pc0 = pieceAt(p); if (pc0) { drag.pieces.push(pc0); drag.ids.add(pc0.id); } }
+    if (e.button === 2 && !spaceDown && S.tool === 'lasso' && !lassoOpen() && insideBase(p)) {
+      // right-click inside the selection fills all of it, in every mode; a right-drag does nothing
+      drag = { mode: 'lassoAll', sx: e.clientX, sy: e.clientY, moved: false };
       e.preventDefault();
       return;
     }
-    if (e.button === 1 || e.button === 2 || spaceDown) {
+    if (e.button === 1 || spaceDown) {   // middle-drag or Space-drag pans; the right button does not
       drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, tx: S.view.tx, ty: S.view.ty, moved: true };
       e.preventDefault();
       return;
@@ -1471,18 +1479,14 @@
       drag = { mode: 'pick', sx: e.clientX, sy: e.clientY, tx: S.view.tx, ty: S.view.ty, moved: false, pt: p, shift: e.shiftKey };
     } else if (t === 'merge') {
       if (!S.labels) return;
-      drag = { mode: 'merge', pts: [], seen: new Set(), last: p, path: [p] };
-      mergeSample(p);
-      var pl = document.createElementNS(SVGNS, 'polyline');
-      pl.setAttribute('class', 'mergepath svg-merge');
-      svg.appendChild(pl);
-      drag.line = pl;
-      updateMergePath();
+      startMerge(p);
     } else if (t === 'barrier' || t === 'erase') {
       drag = { mode: 'stroke', kind: t, size: S.brush, pts: [r1(p[0]), r1(p[1])] };
       liveStroke(p, p);
-    } else if (t === 'seed') {
-      drag = { mode: 'seed', pt: p };
+    } else if (t === 'fill') {
+      if (!S.labels) return;
+      if (e.altKey) { takeFillColor(p); return; }
+      drag = { mode: 'fill', sx: e.clientX, sy: e.clientY, tx: S.view.tx, ty: S.view.ty, moved: false, pt: p };
     } else if (t === 'lasso') {
       if (!S.labels) return;
       lassoPress(p, e);
@@ -1495,11 +1499,14 @@
     lastPt = p;
     updateHover(p);
     updateBrushCursor();
-    mods.shift = e.shiftKey; mods.ctrl = e.ctrlKey || e.metaKey;
+    mods.shift = e.shiftKey; mods.ctrl = e.ctrlKey || e.metaKey; mods.alt = e.altKey;
     hoverPt = p;
     if (!drag && S.tool === 'lasso') { if (lasso) lasso.hover = p; if (lassoOpen()) drawLasso(); else { drawPiece(); setCursor(); } }
+    if (!drag && S.tool === 'fill') { drawFillPreview(); setCursor(); }
     if (!drag) return;
-    if (drag.mode === 'pan' || drag.mode === 'pick' || drag.mode === 'lassoL') {
+    if (drag.mode === 'lassoAll') {
+      if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) >= LASSO_TAP) drag.moved = true;
+    } else if (drag.mode === 'pan' || drag.mode === 'pick' || drag.mode === 'fill') {
       var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
       if (drag.mode !== 'pan' && !drag.moved && Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
@@ -1563,25 +1570,20 @@
       relockLater(touched);
     } else if (d.mode === 'lasso') {
       lassoRelease(d, e && e.type === 'pointerup' ? imgPt(e) : null);
-    } else if (d.mode === 'lassoL') {
-      if (!d.moved) fillAll();
+    } else if (d.mode === 'lassoAll') {
+      if (!d.moved && !(e && e.type === 'pointercancel')) fillAll();
     } else if (d.mode === 'lassoR') {
       if (!region) return;
       if (e && e.type === 'pointercancel') { drawPiece(); return; }
       if (!d.moved) fillPart(d.pt); else if (d.gather) gatherParts(d); else extendPart(d);
-    } else if (d.mode === 'seed') {
-      var x = Math.floor(d.pt[0]), y = Math.floor(d.pt[1]);
-      if (x >= 0 && y >= 0 && x < S.w && y < S.h) {
-        var sid = lockAt(y * S.w + x);
-        commit(function (ed) { ed.seeds.push([x, y]); }, true);
-        if (sid) relockLater([sid]);
-      }
+    } else if (d.mode === 'fill') {
+      if (!d.moved) fillAt(d.pt);
     }
   }
   vp.addEventListener('pointerup', endDrag);
   vp.addEventListener('pointercancel', endDrag);
   vp.addEventListener('dblclick', function () { if (S.tool === 'lasso' && lassoOpen()) closeLasso(); });
-  vp.addEventListener('pointerleave', function () { lastPt = null; hoverPt = null; if (!drag) { if (lasso) { lasso.hover = null; drawLasso(); } else drawPiece(); } updateBrushCursor(); $('#cursorOut').textContent = ''; $('#hoverOut').innerHTML = ''; });
+  vp.addEventListener('pointerleave', function () { lastPt = null; hoverPt = null; if (!drag) { if (lasso) { lasso.hover = null; drawLasso(); } else drawPiece(); drawFillPreview(); } updateBrushCursor(); $('#cursorOut').textContent = ''; $('#hoverOut').innerHTML = ''; });
   vp.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
   vp.addEventListener('wheel', function (e) {
@@ -1608,6 +1610,16 @@
 
   function r1(v) { return Math.round(v * 10) / 10; }
 
+  // A merge drag: with the Merge tool, or Alt+drag with the Lasso tool.
+  function startMerge(p) {
+    drag = { mode: 'merge', pts: [], seen: new Set(), last: p, path: [p] };
+    mergeSample(p);
+    var pl = document.createElementNS(SVGNS, 'polyline');
+    pl.setAttribute('class', 'mergepath svg-merge');
+    svg.appendChild(pl);
+    drag.line = pl;
+    updateMergePath();
+  }
   function mergeSample(p) {
     var L = labelAt(p[0], p[1]);
     if (!L || drag.seen.has(L)) return;
@@ -1625,18 +1637,18 @@
      double-click closes it. The keys held at its first click set what it does to the selection:
      none = a new selection, Shift = add, Ctrl = subtract, Ctrl+Shift = intersect.
      The selection is either the selected areas (whole areas) or a region: any set of pixels, made
-     by lassos. With the Lasso tool it waits for a fill: left-click inside fills all of it with a
-     new colour, right-click fills the part under the cursor (where it overlaps one area),
-     right-drag from an area extends that area over the parts dragged across, and Shift+right-drag
-     makes the parts dragged across one new area. Each click or stroke of a lasso being drawn, each
-     change to the selection and each fill is one undo step. */
+     by lassos. With the Lasso tool it waits for a fill: in New mode a click inside fills the part
+     under the cursor (where it overlaps one area), a drag from an area extends that area over the
+     colours dragged across (every piece of them inside the selection), and Alt+drag makes them one
+     new area; a right-click inside fills all of it with a new colour, in every mode. Each click or
+     stroke of a lasso being drawn, each change to the selection and each fill is one undo step. */
   var lasso = null;        // the lasso being drawn: { segs: [[x,y,...] per click or stroke], redo, mode, hover, hot, reclose, g }
   var region = null;       // the region: { rle, m: Uint8Array pixel -> 1, n: pixel count, bb, g }
   var hoverPt = null;      // the pointer, in image pixels
   var hp = null;           // the part under the pointer: { id, L, n, bb, ver }
-  var pieceG = null;       // the part highlight and the right-drag path (svg)
+  var pieceG = null;       // the part highlight and the part-drag path (svg)
   var pieceStamp = null, pieceSid = 0;
-  var mods = { shift: false, ctrl: false };   // modifier keys held now, for the cursor
+  var mods = { shift: false, ctrl: false, alt: false };   // modifier keys held now, for the cursor
   var LASSO_CLOSE = 12;    // screen px around the start point where a click closes the loop
   var LASSO_TAP = 4;       // a press that moves less than this many screen px is a click
   var lassoClosedAt = 0;
@@ -1646,7 +1658,7 @@
      lasso will use, or the mode of the lasso being drawn, so it follows the keys as they are held. */
   var lassoMode = 'new';
   var MODE_HELP = {
-    'new': 'Lasso mode: New. A lasso becomes the selection; a click inside the selection fills it.',
+    'new': 'Lasso mode: New. A lasso becomes the selection; a click inside the selection fills the part under it.',
     add: 'Lasso mode: Add. Every lasso adds to the selection, as if Shift were held.',
     sub: 'Lasso mode: Subtract. Every lasso cuts from the selection, as if Ctrl were held.',
     and: 'Lasso mode: Intersect. Every lasso keeps only its overlap with the selection, as if Ctrl+Shift were held.'
@@ -1673,11 +1685,15 @@
     }
     lassoMode = m;
     setCursor();
-    status(MODE_HELP[m] + (m === 'new' ? '' : ' Choose New to fill the selection with a click; right-click fills work in every mode.'));
+    status(MODE_HELP[m] + (m === 'new' ? '' : ' Choose New to fill parts with a click; right-click fills all of the selection in every mode.'));
   }
   $$('#lassoModes button').forEach(function (b) {
     b.addEventListener('click', function () { setLassoMode(b.dataset.mode); b.blur(); });
   });
+  // Alt+drag joins colours (rather than merging areas) inside a waiting selection, in New mode.
+  function altJoins(p, held) {
+    return !lassoOpen() && (held === 'new' ? lassoMode : held) === 'new' && insideBase(p);
+  }
   function modeOf(e) {
     var c = e.ctrlKey || e.metaKey;
     return c ? (e.shiftKey ? 'and' : 'sub') : e.shiftKey ? 'add' : 'new';
@@ -1858,10 +1874,10 @@
     scaleLasso();
     return pieceG;
   }
-  // Highlight what a right-click would fill (or, during a right-drag, the parts it takes).
+  // Highlight what a click would fill (or, during a drag, the parts it takes): New mode, no Shift/Ctrl.
   function drawPiece() {
     var d = drag && drag.mode === 'lassoR' ? drag : null;
-    var show = S.tool === 'lasso' && !lassoOpen() && (d || (!mods.ctrl && insideBase(hoverPt)));
+    var show = S.tool === 'lasso' && !lassoOpen() && (d || ((heldMode() || lassoMode) === 'new' && insideBase(hoverPt)));
     if (!show) { if (pieceG) { clearSvg('piece'); pieceG = null; } hp = null; return; }
     var g = pieceEls();
     if (d) {
@@ -1896,14 +1912,26 @@
   }
   function lassoPress(p, e) {
     if (Date.now() - lassoClosedAt < 400) return;   // the second click of a double-click that closed it
+    // Alt+drag merges areas, as the Merge tool does, leaving a lasso being drawn and the selection as
+    // they are; only where Alt+drag joins colours (inside the selection, New mode) does it not
+    if (e.altKey && !altJoins(p, modeOf(e))) { startMerge(p); return; }
     if (lassoOpen()) {
       drag = { mode: 'lasso', sx: e.clientX, sy: e.clientY, down: [r1(p[0]), r1(p[1])], pts: [], moved: false, first: false };
       return;
     }
     var mode = modeOf(e);
     if (mode === 'new') mode = lassoMode;   // no key held: the mode chosen in the bar
-    // in New mode a click inside the selection fills it; a key or another mode starts a lasso there
-    if (mode === 'new' && insideBase(p)) { drag = { mode: 'lassoL', sx: e.clientX, sy: e.clientY, tx: S.view.tx, ty: S.view.ty, moved: false }; return; }
+    // In New mode, inside the selection: a click fills the part under it, a drag from an area extends
+    // that area over every colour it crosses, and Alt+drag makes every colour it crosses one new area
+    // (in both, all the pieces of a crossed colour inside the selection, not only the one crossed).
+    // Shift, Ctrl or another mode starts a lasso there instead.
+    if (mode === 'new' && insideBase(p)) {
+      if (!ensureRegion()) return;
+      drag = { mode: 'lassoR', sx: e.clientX, sy: e.clientY, moved: false, pt: p, A: S.labels[pixelAt(p)], gather: e.altKey, pieces: [], ids: new Set(), labs: new Set(), path: [p], last: p };
+      if (drag.gather) takeColor(drag, drag.A);
+      e.preventDefault();
+      return;
+    }
     if ((mode === 'sub' || mode === 'and') && !hasBase()) {
       status('Nothing selected to ' + (mode === 'sub' ? 'subtract from' : 'intersect with') + ': select areas or draw a lasso first');
       return;
@@ -1945,7 +1973,7 @@
       lassoChanged();
     }
   }
-  var WAIT_HINT = 'Click: fill all · right-click: fill a part · right-drag: extend · Shift+right-drag: join parts · Enter: done';
+  var WAIT_HINT = 'Click: fill a part · drag: extend · Alt+drag: join parts · right-click: fill all · Alt+drag outside: merge areas · Enter: done';
   // Close the loop: it makes, adds to, takes from or intersects the selection, which then waits.
   function closeLasso() {
     if (!lassoOpen()) return false;
@@ -2031,7 +2059,7 @@
     for (var q = 0; q < S.N; q++) if (ids.has(st[q])) mark[q] = 1;
     return mark;
   }
-  // Left-click: the whole selection becomes one new area with a colour no other area uses.
+  // Right-click: the whole selection becomes one new area with a colour no other area uses.
   function fillAll() {
     if (!ensureRegion()) return;
     var mark = Uint8Array.from(region.m), n = region.n, near = nearColors(mark);
@@ -2044,7 +2072,7 @@
     setRegion(null); updateUndoButtons();
     status('New area ' + hex(c) + ' · ' + fmt(n) + ' px², locked');
   }
-  // Right-click: the part under the cursor becomes a new area.
+  // Click: the part under the cursor becomes a new area.
   function fillPart(p) {
     if (!ensureRegion()) return;
     var pc = pieceAt(p); if (!pc) return;
@@ -2057,9 +2085,9 @@
     hp = null; drawPiece(); updateUndoButtons();
     status('New area ' + hex(c) + ' · ' + fmt(pc.n) + ' px², locked. Fill another part, or Enter / Esc when done.');
   }
-  // Right-drag from area A: the parts dragged across join A.
+  // Drag from area A: every colour dragged across, all of it inside the selection, joins A.
   function extendPart(d) {
-    if (!d.pieces.length) { status('Right-drag from an area across other parts of the selection to extend it over them'); drawPiece(); return; }
+    if (!d.pieces.length) { status('Drag from an area across other colours in the selection to extend it over them'); drawPiece(); return; }
     var A = d.A, lab = S.labels, mark = markOf(new Set(d.pieces.map(function (pc) { return pc.id; })));
     var idA = lockIdOf(A), cv = carveLocks(mark, idA), c = S.colors[A] >>> 0, nmA = nameOfLabel(A);
     var id = addMask(masksBy(function (i) { return mark[i] || lab[i] === A ? 1 : 0; }).get(1));
@@ -2070,9 +2098,9 @@
       ed.locks.push(e);
     }, false);
     hp = null; drawPiece(); updateUndoButtons();
-    status('Extended ' + hex(c) + ' over ' + (d.pieces.length === 1 ? 'one part' : d.pieces.length + ' parts') + ', locked. Carry on, or Enter / Esc when done.');
+    status('Extended ' + hex(c) + ' over ' + (d.pieces.length === 1 ? 'one colour' : d.pieces.length + ' colours') + ', locked. Carry on, or Enter / Esc when done.');
   }
-  // Shift+right-drag: the parts dragged across (the first one included) become one new area.
+  // Alt+drag: every colour dragged across (the first one included), all of it inside the selection, becomes one new area.
   function gatherParts(d) {
     if (!d.pieces.length) { drawPiece(); return; }
     var mark = markOf(new Set(d.pieces.map(function (pc) { return pc.id; }))), n = 0;
@@ -2083,16 +2111,32 @@
       ed.locks.push({ id: id, c: c, fx: 1 });
     }, false);
     hp = null; drawPiece(); updateUndoButtons();
-    status('New area ' + hex(c) + ' from ' + (d.pieces.length === 1 ? 'one part' : d.pieces.length + ' parts') + ' · ' + fmt(n) + ' px², locked. Carry on, or Enter / Esc when done.');
+    status('New area ' + hex(c) + ' from ' + (d.pieces.length === 1 ? 'one colour' : d.pieces.length + ' colours') + ' · ' + fmt(n) + ' px², locked. Carry on, or Enter / Esc when done.');
+  }
+  // A drag that crosses a colour takes every piece of that colour inside the selection.
+  function colorPiece(L) {
+    if (!pieceStamp || pieceStamp.length !== S.N) pieceStamp = new Int32Array(S.N);
+    var w = S.w, lab = S.labels, m = region.m, st = pieceStamp, id = ++pieceSid, rb = region.bb, n = 0, bb = [w, S.h, -1, -1];
+    for (var y = rb[1]; y <= rb[3]; y++) for (var x = rb[0], q = y * w + rb[0]; x <= rb[2]; x++, q++) {
+      if (!m[q] || lab[q] !== L) continue;
+      st[q] = id; n++;
+      if (x < bb[0]) bb[0] = x; if (x > bb[2]) bb[2] = x; if (y < bb[1]) bb[1] = y; if (y > bb[3]) bb[3] = y;
+    }
+    return n ? { id: id, L: L, n: n, bb: bb } : null;
+  }
+  function takeColor(d, L) {
+    d.labs.add(L);
+    var pc = colorPiece(L);
+    if (pc) { d.pieces.push(pc); d.ids.add(pc.id); }
   }
   function partDragSample(p) {
     var d = drag, a = d.last, n = Math.max(1, Math.ceil(Math.hypot(p[0] - a[0], p[1] - a[1])));
     for (var k = 1; k <= n; k++) {
       var s = [a[0] + (p[0] - a[0]) * k / n, a[1] + (p[1] - a[1]) * k / n], i = pixelAt(s);
       if (i < 0 || !region || !region.m[i]) continue;
-      if (d.ids.has(pieceStamp[i]) || (!d.gather && S.labels[i] === d.A)) continue;
-      var pc = pieceAt(s);
-      if (pc) { d.pieces.push(pc); d.ids.add(pc.id); }
+      var L = S.labels[i];
+      if (d.labs.has(L) || (!d.gather && L === d.A)) continue;
+      takeColor(d, L);
     }
     d.last = p; d.path.push(p);
   }
@@ -2127,6 +2171,117 @@
     var nm = isLockLabel(L) ? nameOfLabel(L) : '';
     $('#hoverOut').innerHTML = '<i style="background:' + hex(r.color) + '"></i>' + (nm ? '<b>' + esc(nm) + '</b> ' : '') + hex(r.color) + ' · ' + fmt(r.area) + ' px²';
   }
+
+  /* ------------------------------------------------------------------ */
+  /* Fill tool                                                          */
+  /* ------------------------------------------------------------------ */
+  // A click fills the enclosed area under it: paper walled in by ink and gap lines, with gaps up to
+  // Close gaps up to counting as closed, out to the middle of its lines (E.enclosedAreas). The areas
+  // are worked out when first needed, and again after the ink, a setting or a gap line changes.
+  var fillMap = null;      // { key, labels: pixel -> enclosed area, seg: pixel -> 1 on ink, info: Map area -> { n, bb } }
+  var fillColor = 0;       // the fill colour, 0xRRGGBB; 0 until the Fill tool is first chosen
+  var fillG = null;        // the preview: { tint, base, ants, k, c, key }
+  function ensureFillMap() {
+    if (!S.gray) return null;
+    var key = inputsSig();
+    if (fillMap && fillMap.key === key) return fillMap;
+    rasterizeBarrier();
+    var r = E.enclosedAreas(S.gray, S.w, S.h, engineOpts());
+    fillMap = { key: key, labels: r.labels, seg: r.seg, info: new Map() };
+    return fillMap;
+  }
+  // The enclosed area a click at p fills (its number in fillMap), or 0 on the ink or off the page.
+  function fillAreaAt(p) {
+    var i = pixelAt(p), fm = i >= 0 ? ensureFillMap() : null;
+    return fm && !fm.seg[i] ? fm.labels[i] : 0;
+  }
+  function fillInfo(k) {
+    var e = fillMap.info.get(k);
+    if (e) return e;
+    var lab = fillMap.labels, w = S.w, n = 0, bb = [S.w, S.h, -1, -1];
+    for (var i = 0; i < S.N; i++) {
+      if (lab[i] !== k) continue;
+      var x = i % w, y = (i - x) / w;
+      n++;
+      if (x < bb[0]) bb[0] = x; if (x > bb[2]) bb[2] = x; if (y < bb[1]) bb[1] = y; if (y > bb[3]) bb[3] = y;
+    }
+    e = { n: n, bb: bb };
+    fillMap.info.set(k, e);
+    return e;
+  }
+  // Show what a click would fill: the area in the fill colour, with marching ants round it.
+  function drawFillPreview() {
+    var k = S.tool === 'fill' && !spaceDown && !mods.alt && hoverPt && S.labels ? fillAreaAt(hoverPt) : 0;
+    if (!k) { if (fillG) { clearSvg('fillprev'); fillG = null; } return; }
+    if (fillG && fillG.k === k && fillG.c === fillColor && fillG.key === fillMap.key) return;
+    if (!fillG) {
+      var mk = function (cls) { var n = document.createElementNS(SVGNS, 'path'); n.setAttribute('class', cls + ' svg-fillprev'); svg.appendChild(n); return n; };
+      fillG = { tint: mk('fill-prev'), base: mk('ants-base'), ants: mk('ants') };
+    }
+    var lab = fillMap.labels, d = outlineWhere(function (i) { return lab[i] === k; }, fillInfo(k).bb);
+    fillG.tint.setAttribute('d', d); fillG.base.setAttribute('d', d); fillG.ants.setAttribute('d', d);
+    fillG.tint.style.fill = hex(fillColor);
+    fillG.k = k; fillG.c = fillColor; fillG.key = fillMap.key;
+    scaleSvg();
+    if (!antsRaf) antsRaf = requestAnimationFrame(animateAnts);
+  }
+  // The area that has colour c now, or 0.
+  function areaOfColor(c) {
+    if (!S.colors) return 0;
+    for (var L = 1; L <= S.K; L++) if ((S.colors[L] >>> 0) === c && S.regionByLabel[L] >= 0) return L;
+    return 0;
+  }
+  function setFillColor(c) {
+    c = (c >>> 0) & 0xFFFFFF;
+    if (c === 0) c = 0x010101; else if (c === 0xFFFFFF) c = 0xFEFEFE;   // pure black and white stay ink and paper
+    fillColor = c;
+    $('#fillColor').value = hex(c).toLowerCase();
+    updateFillNote();
+    drawFillPreview();
+  }
+  function updateFillNote() {
+    if (!fillColor) return;
+    var A = areaOfColor(fillColor), nm = A ? nameOfLabel(A) : '';
+    $('#fillHex').textContent = hex(fillColor);
+    $('#fillNote').textContent = A ? 'An area has this colour' + (nm ? ' (' + nm + ')' : '') + ': fills join it.' : 'No area has this colour: a fill makes a new area.';
+  }
+  // Alt-click: take the colour of the area under p.
+  function takeFillColor(p) {
+    var L = labelAt(p[0], p[1]);
+    if (!L) return;
+    setFillColor(S.colors[L]);
+    status('Fill colour ' + hex(fillColor) + ', taken from that area: fills join it');
+  }
+  // Fill the enclosed area under p. With a colour an area already has, the fill joins that area;
+  // otherwise it is a new area. Either way it is locked, cut out of any locked area under it.
+  function fillAt(p) {
+    var k = fillAreaAt(p);
+    if (!k) { if (pixelAt(p) >= 0) status('That is ink: click on the paper inside an outline to fill it'); return; }
+    if (!fillColor) setFillColor(freshColor(allColors(), []));
+    var lab = fillMap.labels, labs = S.labels, N = S.N, mark = new Uint8Array(N), n = 0, i;
+    for (i = 0; i < N; i++) if (lab[i] === k) { mark[i] = 1; n++; }
+    var c = fillColor, A = areaOfColor(c), idA = A ? lockIdOf(A) : null, nmA = A ? nameOfLabel(A) : '';
+    if (A) {
+      for (i = 0; i < N; i++) if (mark[i] && labs[i] !== A) break;
+      if (i === N) { status('That is ' + hex(c) + ' already'); return; }
+    }
+    var cv = carveLocks(mark, idA);
+    var id = addMask(A ? masksBy(function (q) { return mark[q] || labs[q] === A ? 1 : 0; }).get(1) : rleOf(mark));
+    selectLocks([]);
+    commit(function (ed) {
+      ed.locks = swapLocks(ed.locks, cv, idA);
+      var e = { id: id, c: c, fx: 1 };
+      if (nmA) e.n = nmA;
+      ed.locks.push(e);
+    }, false);
+    status(A ? 'Filled ' + fmt(n) + ' px² into ' + hex(c) + ', locked' : 'New area ' + hex(c) + ' · ' + fmt(n) + ' px², locked');
+  }
+  $('#fillColor').addEventListener('input', function () { setFillColor(parseInt(this.value.slice(1), 16)); });
+  $('#fillNew').addEventListener('click', function () {
+    if (!S.colors) return;
+    setFillColor(freshColor(allColors(), []));
+    this.blur();
+  });
 
   /* ------------------------------------------------------------------ */
   /* Undo / redo                                                        */
@@ -2604,16 +2759,21 @@
     if (items && items[0] && /^image\//.test(items[0].type)) loadFile(items[0]);
   });
 
-  // Shift / Ctrl held change the Lasso cursor to show what a lasso started now would do
+  // Shift / Ctrl held change the Lasso cursor to show what a lasso started now would do; Alt turns
+  // the Fill tool into an eyedropper
   function trackMods(e) {
-    var sh = e.shiftKey, ct = e.ctrlKey || e.metaKey;
-    if (sh === mods.shift && ct === mods.ctrl) return;
-    mods.shift = sh; mods.ctrl = ct;
+    // Alt on its own would open the browser's menu: not while it is the Fill tool's eyedropper or
+    // the Lasso tool's join
+    if (e.key === 'Alt' && (S.tool === 'fill' || S.tool === 'lasso') && e.preventDefault) e.preventDefault();
+    var sh = e.shiftKey, ct = e.ctrlKey || e.metaKey, al = !!e.altKey;
+    if (sh === mods.shift && ct === mods.ctrl && al === mods.alt) return;
+    mods.shift = sh; mods.ctrl = ct; mods.alt = al;
     if (S.tool === 'lasso' && S.w) { drawPiece(); setCursor(); }
+    if (S.tool === 'fill' && S.w) { drawFillPreview(); setCursor(); }
   }
   window.addEventListener('keydown', trackMods, true);
   window.addEventListener('keyup', trackMods, true);
-  window.addEventListener('blur', function () { trackMods({ shiftKey: false, ctrlKey: false, metaKey: false }); });
+  window.addEventListener('blur', function () { trackMods({ shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }); });
   window.addEventListener('keydown', function (e) {
     var k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
     if (mod && k === 's') { e.preventDefault(); saveProject(e.shiftKey); return; }
@@ -2628,7 +2788,7 @@
     if (mod && k === 'e') { e.preventDefault(); mergeSelected(); return; }
     if (mod) return;
     if (k === ' ') { spaceDown = true; vp.style.cursor = 'grab'; e.preventDefault(); return; }
-    var tools = { v: 'pick', m: 'merge', b: 'barrier', e: 'erase', s: 'seed', l: 'lasso' };
+    var tools = { v: 'pick', m: 'merge', b: 'barrier', e: 'erase', g: 'fill', l: 'lasso' };
     if (tools[k]) { setTool(tools[k]); return; }
     // views: A all (flat + original ink), F flat, C clean ink, O original
     var views = { a: 'both', f: 'flat', c: 'ink', o: 'orig' };
