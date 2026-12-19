@@ -46,8 +46,8 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 
 | Tool | Key | Use |
 |---|---|---|
-| Pick | V | Click to find an area's colour; drag to pan. Shift-click more areas, then press **Merge**, Enter or Ctrl+E to make them one colour. The first area picked keeps its colour, and the merged area is locked. |
-| Merge | M | Drag across areas that should be one colour. The result is locked. |
+| Pick | V | Click to find an area's colour; drag to pan. Shift-click more areas, then press **Merge**, Enter or Ctrl+E to make them one colour. The first area picked keeps its colour, and the merged area is locked and left selected. |
+| Merge | M | Drag across areas that should be one colour. The result is locked, and nothing is left selected. |
 | Gap line | B | Draw over a break in an outline. Areas re-split along the line. Gap lines are guides only and are never exported. |
 | Erase | E | Remove gap lines and seeds. |
 | Seed | S | Click inside a small area that was swallowed by a neighbour to give it its own colour. |

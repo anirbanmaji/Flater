@@ -628,7 +628,8 @@
 
   // Merging always locks the result: one undo step for the merge, one for the lock, so Ctrl+Z first
   // moves the merged area back to the generated colours.
-  function mergeAndLock(labs, pts) {
+  // select: leave the merged area selected (a merge of selected areas); the Merge tool leaves nothing selected
+  function mergeAndLock(labs, pts, select) {
     var keep = labs[0], c = S.colors[keep] >>> 0, n = labs.length;
     var on = new Uint8Array(S.K + 1), lab = S.labels;
     labs.forEach(function (L) { on[L] = 1; });
@@ -638,6 +639,7 @@
     // a merged area keeps a locked area's name, whatever order the areas were picked in; with
     // several named ones, the first picked wins
     var nm = oldIds.map(function (id) { var e = lockEntry(id); return (e && e.n) || ''; }).filter(Boolean)[0];
+    selectLocks([]);
     commit(function (ed) { ed.merges.push(pts); }, false);
     if (!mask) return;
     var id = addMask(mask);
@@ -648,7 +650,7 @@
       if (nm) e.n = nm;
       ed.locks.push(e);
     }, false);
-    selectLocks([id]);
+    if (select) selectLocks([id]);
     status('Merged ' + n + ' areas into ' + hex(c) + ' and locked it');
   }
 
@@ -1138,7 +1140,7 @@
   function mergeSelected() {
     if (S.sel.length < 2 || !S.labels) return;
     var labs = S.sel.slice();
-    mergeAndLock(labs, labs.map(innerPoint).filter(Boolean));
+    mergeAndLock(labs, labs.map(innerPoint).filter(Boolean), true);
   }
   $('#palette').addEventListener('click', function (e) {
     var li = e.target.closest('li'); if (!li || !li.dataset.l) return;
