@@ -15,7 +15,7 @@
     gray: null,              // Uint8Array, paper = 255
     ink: null,               // Uint8Array 0/1 at current threshold
     params: { threshold: 128, gap: 4, minRegion: 300, solid: 8, thin: 0, openMerge: true },
-    edits: { strokes: [], seeds: [], merges: [], lassos: [], locks: [] },
+    edits: { strokes: [], seeds: [], merges: [], lassos: [], locks: [], groups: [] },
     masks: new Map(),        // lock id -> pixel mask (run lengths: start, length, ...); never changed once made
     lockLo: 0, lockHi: 0,    // labels lockLo+1 .. lockHi in S.labels are locked areas
     lockIds: [],             // lock id of each of those labels
@@ -30,6 +30,8 @@
     regions: [],             // [{ label, area, color, bbox }]
     regionByLabel: null,     // Int32Array label -> index in regions, -1 if gone
     sel: [],                 // selected area labels; the first keeps its colour when merged
+    selG: [],                // groups picked as a whole; every area in them is in sel too
+    closed: new Set(),       // groups shown closed in the colour list
     tool: 'pick', brush: 3,
     view: { z: 1, tx: 0, ty: 0 },
     viewMode: 'both',
@@ -71,7 +73,7 @@
       setBusy(null);
       status(m.K + ' areas in ' + ((Date.now() - jobStart) / 1000).toFixed(1) + ' s' + (afterFlatNote ? '. ' + afterFlatNote : ''));
       afterFlatNote = '';
-      $('#btnExportFlat').disabled = $('#btnLoadFlat').disabled = false;
+      flatReady(true);
     };
     worker.onerror = function (e) { busy = false; setBusy(null); status('Worker error: ' + e.message); };
   }
@@ -225,10 +227,11 @@
     S.name = P ? P.name : name.replace(/\.[^.]+$/, '');
     S.src = srcInfo;
     S.w = w; S.h = h; S.N = N; S.gray = gray;
-    S.edits = P ? P.edits : { strokes: [], seeds: [], merges: [], lassos: [], locks: [] };
+    S.edits = P ? P.edits : fullEdits();
     S.masks = new Map();
     if (P && P.masks) Object.keys(P.masks).forEach(function (id) { S.masks.set(id, P.masks[id]); });
     S.lockLo = S.lockHi = 0; S.lockIds = []; S.lockOf = null; S.pendingRelock = null;
+    S.selG = []; S.closed = new Set((P && P.closedGroups) || []);
     S.undo = P ? P.undo : []; S.redo = P ? P.redo : [];
     // what undo also brings back, while the page is open: the selection, and the lasso a step closed
     S.undoX = S.undo.map(function () { return null; }); S.redoX = S.redo.map(function () { return null; });
@@ -264,7 +267,7 @@
     stage.style.display = 'block';
     stage.style.width = w + 'px'; stage.style.height = h + 'px';
     ['#btnGenerate', '#btnExportInk', '#btnSaveProject'].forEach(function (s) { $(s).disabled = false; });
-    $('#btnExportFlat').disabled = $('#btnLoadFlat').disabled = true;
+    flatReady(false);
     if (P) {
       S.viewMode = P.viewMode || 'both';
       if (P.inkOpacity != null) { $('#inkOpacity').value = P.inkOpacity; $('#inkOpacityOut').textContent = P.inkOpacity + '%'; }
@@ -285,7 +288,7 @@
       S.base = proj.base.base;
       S.baseKey = inputsSig(); S.baseEngine = proj.base.engine;
       applyMerges();
-      $('#btnExportFlat').disabled = $('#btnLoadFlat').disabled = false;
+      flatReady(true);
       status(proj.base.engine === E.VERSION ? 'Opened project ' + S.name + ' (' + S.regions.length + ' colours)'
         : 'Opened project ' + S.name + '. It was flatted by an older version of Flater: press Generate flats to re-flat with the current one.');
     } else {
@@ -315,7 +318,7 @@
   /* ------------------------------------------------------------------ */
   function fullEdits(ed) {
     ed = ed || {};
-    return { strokes: ed.strokes || [], seeds: ed.seeds || [], merges: ed.merges || [], lassos: ed.lassos || [], locks: ed.locks || [] };
+    return { strokes: ed.strokes || [], seeds: ed.seeds || [], merges: ed.merges || [], lassos: ed.lassos || [], locks: ed.locks || [], groups: ed.groups || [] };
   }
 
   // Turn the worker's labels into what the user sees, replaying their edits in the order they were made:
@@ -565,15 +568,21 @@
   }
   function strokesKey() { return JSON.stringify([S.edits.strokes, S.edits.seeds]); }
 
+  // Entries that lock these generated areas as they are now, for the list of locks.
+  function newLocks(labs) {
+    var on = new Uint8Array(S.K + 1), lab = S.labels, add = [];
+    labs = labs.filter(function (L) { return !isLockLabel(L); });
+    if (!labs.length) return add;
+    labs.forEach(function (L) { on[L] = 1; });
+    var ms = masksBy(function (p) { return on[lab[p]] ? lab[p] : 0; });
+    labs.forEach(function (L) { var m = ms.get(L); if (m) add.push({ id: addMask(m), c: S.colors[L] >>> 0 }); });
+    return add;
+  }
   // Lock the selected areas, each on its own with its own colour (K or the Lock button).
   function lockSelected() {
     var labs = S.sel.filter(function (L) { return !isLockLabel(L); });
     if (!labs.length || !S.labels) return false;
-    var on = new Uint8Array(S.K + 1);
-    labs.forEach(function (L) { on[L] = 1; });
-    var lab = S.labels, ms = masksBy(function (p) { return on[lab[p]] ? lab[p] : 0; });
-    var keepIds = S.sel.map(lockIdOf).filter(Boolean), add = [];
-    labs.forEach(function (L) { var m = ms.get(L); if (m) add.push({ id: addMask(m), c: S.colors[L] >>> 0 }); });
+    var keepIds = S.sel.map(lockIdOf).filter(Boolean), add = newLocks(labs);
     commit(function (ed) { add.forEach(function (e) { ed.locks.push(e); }); }, false);
     selectLocks(keepIds.concat(add.map(function (e) { return e.id; })));
     status(add.length === 1 ? 'Locked ' + hex(add[0].c) : 'Locked ' + add.length + ' areas');
@@ -623,6 +632,275 @@
     return true;
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Groups                                                             */
+  /* ------------------------------------------------------------------ */
+  // S.edits.groups = [{ id, n: name, p: the group it is in }]; a locked area names its group in lk.g.
+  // Only locked areas can be in a group, since flatting makes the generated ones anew each time.
+  function groupById(id) { return S.edits.groups.filter(function (g) { return g.id === id; })[0] || null; }
+  // The group and those around it, innermost first; empty when there is no such group.
+  function groupChain(id) {
+    var out = [];
+    for (var g = id && groupById(id); g; g = g.p && groupById(g.p)) out.push(g.id);
+    return out;
+  }
+  function groupOfLock(id) { var e = id && lockEntry(id); return e && e.g && groupById(e.g) ? e.g : ''; }
+  function inGroup(e, g) { if (g) e.g = g; else delete e.g; return e; }
+  // kids: group ('' = top level) -> groups in it; areas: group -> labels right in it; all: group -> labels
+  // in it and in its sub-groups. Labels go from the biggest area to the smallest, as in the list.
+  function groupTree() {
+    var T = { kids: new Map(), areas: new Map(), all: new Map() }, gs = S.edits.groups;
+    var put = function (m, k, v) { var a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
+    gs.forEach(function (g) { put(T.kids, g.p && groupById(g.p) ? g.p : '', g); });
+    if (gs.length && S.regionByLabel) S.regions.forEach(function (r) {
+      var g = groupOfLock(lockIdOf(r.label));
+      if (!g) return;
+      put(T.areas, g, r.label);
+      groupChain(g).forEach(function (id) { put(T.all, id, r.label); });
+    });
+    return T;
+  }
+  // The group a new area cut out of `mark` belongs to: the innermost one that has all of it. A lasso
+  // drawn along the ink strays a little into the areas beside it, so 2% outside is let pass.
+  function groupUnder(mark) {
+    if (!S.edits.groups.length || !S.lockOf) return '';
+    var lo = S.lockOf, cnt = new Float64Array(S.lockIds.length + 1), n = 0, sums = new Map(), best = '', depth = 0;
+    for (var p = 0; p < S.N; p++) if (mark[p]) { n++; cnt[lo[p]]++; }
+    S.lockIds.forEach(function (id, k) {
+      if (cnt[k + 1]) groupChain(groupOfLock(id)).forEach(function (g) { sums.set(g, (sums.get(g) || 0) + cnt[k + 1]); });
+    });
+    sums.forEach(function (v, g) { var d = groupChain(g).length; if (v >= n * 0.98 && d > depth) { depth = d; best = g; } });
+    return best;
+  }
+  // Picked groups that are not inside another picked one.
+  function topGroups(ids) {
+    return ids.filter(function (id) { return !groupChain(id).slice(1).some(function (up) { return ids.indexOf(up) >= 0; }); });
+  }
+  // The selection as { gids: groups picked as a whole, labs: the areas outside those }.
+  function selectionParts() {
+    var T = groupTree(), top = topGroups(S.selG), covered = new Set();
+    top.forEach(function (id) { T.all.get(id).forEach(function (L) { covered.add(L); }); });
+    return { gids: top, labs: S.sel.filter(function (L) { return !covered.has(L); }) };
+  }
+  // The one group that is the whole selection, or null.
+  function pickedGroup() {
+    if (!S.selG.length) return null;
+    var top = topGroups(S.selG), all = top.length === 1 && groupTree().all.get(top[0]);
+    return all && all.length === S.sel.length ? groupById(top[0]) : null;
+  }
+  // One undo step that only changes groups: nothing on the page moves, so only the list is redrawn.
+  // heavy: areas are locked too.
+  function commitGroups(mutate, heavy) {
+    if (heavy) { commit(mutate, false); return; }
+    pushUndo(JSON.stringify(S.edits), { rg: region ? region.rle : null });
+    S.redo = []; S.redoX = [];
+    mutate(S.edits);
+    markDirty();
+    updateUndoButtons();
+    renderPalette();
+  }
+  function selectGroup(id, add) {
+    var all = groupTree().all.get(id) || [], g = groupById(id);
+    if (!all.length) { if (!add) select(0); status('"' + g.n + '" is empty: drag areas onto it, or remove it with the button on its row'); return; }
+    if (add) {
+      var on = new Set(S.sel);
+      if (all.every(function (L) { return on.has(L); })) { var out = new Set(all); S.sel = S.sel.filter(function (L) { return !out.has(L); }); }
+      else { all.forEach(function (L) { if (!on.has(L)) S.sel.push(L); }); S.selG.push(id); }
+    } else {
+      var only = pickedGroup(), again = only && only.id === id;
+      S.sel = again ? [] : all.slice(); S.selG = again ? [] : [id];
+    }
+    updateSelectionUi();
+    renderHighlight();
+  }
+  // Ctrl+G: the selected areas and groups go into a new group, inside the innermost group they share.
+  function groupSelected() {
+    if (!S.labels || !S.sel.length) { status(region ? 'Groups hold whole areas: fill the lasso selection first' : 'Select areas or groups first, then press Ctrl+G to group them'); return; }
+    var q = selectionParts(), top = q.gids, labs = q.labs, ids = labs.map(lockIdOf).filter(Boolean);
+    var paths = top.map(function (id) { return groupChain(id).slice(1).reverse(); })
+      .concat(ids.map(function (id) { return groupChain(groupOfLock(id)).reverse(); }));
+    var shared = paths.length ? paths[0].filter(function (g, k) { return paths.every(function (p) { return p[k] === g; }); }) : [];
+    var up = shared[shared.length - 1] || '', k = 1;
+    var taken = new Set(S.edits.groups.map(function (g) { return g.n; }));
+    while (taken.has('Group ' + k)) k++;
+    var gid = 'g' + Date.now().toString(36) + (++maskSeq).toString(36) + Math.random().toString(36).slice(2, 5);
+    var add = newLocks(labs), n = labs.length;
+    commitGroups(function (ed) {
+      ed.locks.forEach(function (lk) { if (ids.indexOf(lk.id) >= 0) lk.g = gid; });
+      add.forEach(function (e) { ed.locks.push(inGroup(e, gid)); });
+      ed.groups.forEach(function (g) { if (top.indexOf(g.id) >= 0) g.p = gid; });
+      var g = { id: gid, n: 'Group ' + k };
+      if (up) g.p = up;
+      ed.groups.push(g);
+    }, add.length > 0);
+    openGroups(up);
+    S.sel = []; S.selG = [];
+    selectGroup(gid);
+    status('Grouped ' + [n ? n + (n === 1 ? ' area' : ' areas') : '', top.length ? top.length + (top.length === 1 ? ' group' : ' groups') : ''].filter(Boolean).join(' and ') +
+      (add.length ? ' (' + add.length + ' newly locked)' : '') + '. Type a name for the group');
+    if (!document.body.classList.contains('full')) renameGroup(gid, true);
+  }
+  // Remove groups: what is in them moves up one level and stays locked.
+  function ungroup(ids) {
+    ids = topGroups(ids);
+    var names = ids.map(function (id) { return '"' + groupById(id).n + '"'; });
+    commitGroups(function (ed) {
+      ids.forEach(function (id) {
+        var up = (groupById(id) || {}).p;
+        ed.locks.forEach(function (lk) { if (lk.g === id) inGroup(lk, up); });
+        ed.groups.forEach(function (g) { if (g.p === id) { if (up) g.p = up; else delete g.p; } });
+        ed.groups = ed.groups.filter(function (g) { return g.id !== id; });
+      });
+    });
+    status('Ungrouped ' + (names.length === 1 ? names[0] : names.length + ' groups') + ': what was inside moved up one level');
+  }
+  // Ctrl+Shift+G
+  function ungroupSelected() {
+    if (S.selG.length) ungroup(S.selG);
+    else status('Click a group in the colour list first, then press Ctrl+Shift+G to ungroup it');
+  }
+  // Put areas (labels) and groups into group `to` ('' = out of every group). Generated areas get locked.
+  function moveToGroup(labs, gids, to) {
+    gids = topGroups(gids);
+    if (gids.some(function (id) { return groupChain(to).indexOf(id) >= 0; })) { status('A group can\'t go inside itself'); return; }
+    gids = gids.filter(function (id) { var g = groupById(id); return (g.p && groupById(g.p) ? g.p : '') !== to; });
+    var ids = labs.map(lockIdOf).filter(function (id) { return id && groupOfLock(id) !== to; }), add = newLocks(labs), kept = labs.map(lockIdOf).filter(Boolean);
+    var n = ids.length + add.length;
+    if (!n && !gids.length) return;
+    commitGroups(function (ed) {
+      ed.locks.forEach(function (lk) { if (ids.indexOf(lk.id) >= 0) inGroup(lk, to); });
+      add.forEach(function (e) { ed.locks.push(inGroup(e, to)); });
+      ed.groups.forEach(function (g) { if (gids.indexOf(g.id) >= 0) { if (to) g.p = to; else delete g.p; } });
+    }, add.length > 0);
+    if (add.length) { S.selG = []; selectLocks(kept.concat(add.map(function (e) { return e.id; }))); }
+    status('Moved ' + [n ? n + (n === 1 ? ' area' : ' areas') : '', gids.length ? gids.length + (gids.length === 1 ? ' group' : ' groups') : ''].filter(Boolean).join(' and ') +
+      (to ? ' into "' + groupById(to).n + '"' : gids.length ? ' to the top level' : ' out of the groups') + (add.length ? ' and locked ' + (n === 1 ? 'it' : 'the new ones') : ''));
+  }
+  function toggleGroup(id) {
+    if (!S.closed.delete(id)) S.closed.add(id);
+    renderPalette();
+  }
+  // Open a group and those around it, so what is in it shows in the list.
+  function openGroups(id) {
+    var shut = groupChain(id).filter(function (g) { return S.closed.delete(g); });
+    if (shut.length) renderPalette();
+  }
+  // fresh: the group was just made, so its name belongs to the same undo step
+  function renameGroup(id, fresh) {
+    var g = groupById(id);
+    openGroups(g && g.p);
+    var li = $('#palette li[data-g="' + id + '"]');
+    if (!li || li.querySelector('.nm-edit')) return;
+    editName(li, li.querySelector('.gn'), li, g.n, function (v) {
+      v = String(v).replace(/\s+/g, ' ').trim().slice(0, 60);
+      var cur = groupById(id);
+      if (!cur || !v || v === cur.n) return false;   // a group always has a name
+      var was = cur.n, set = function () { groupById(id).n = v; };
+      if (fresh) { set(); markDirty(); renderPalette(); } else commitGroups(set);
+      status(fresh ? 'Named the group "' + v + '"' : 'Renamed "' + was + '" to "' + v + '"');
+      return true;
+    });
+    if (!fresh) status('Type a name and press Enter; Esc leaves it as it was');
+  }
+
+  /* Alt+G: a menu at the cursor with the groups the selection can move to, indented as in the list. The
+     group it is in is left out, or shown greyed out when groups inside it are listed. A picked group is
+     left out with everything in it, since it can't go inside itself. */
+  var mouseAt = null, groupMenu = $('#groupMenu');
+  ['pointermove', 'pointerdown'].forEach(function (t) { window.addEventListener(t, function (e) { mouseAt = { x: e.clientX, y: e.clientY }; }, true); });
+  function openGroupMenu() {
+    if (!S.sel.length) { status(region ? 'Groups hold whole areas: fill the lasso selection first' : 'Select areas or groups first, then press Alt+G to move them to a group'); return; }
+    if (!S.edits.groups.length) { status('There are no groups yet: press Ctrl+G to put the selection in a new one'); return; }
+    var q = selectionParts(), T = groupTree(), html = [];
+    var homes = new Set(q.labs.map(function (L) { return groupOfLock(lockIdOf(L)); }).concat(q.gids.map(function (id) { return groupChain(id)[1] || ''; })));
+    var home = homes.size === 1 ? Array.from(homes)[0] : null;   // where all of it is already
+    // rows of a group and what is inside; '' when there is nowhere to go in it
+    var branch = function (g, depth) {
+      if (q.gids.indexOf(g.id) >= 0) return '';
+      var inner = (T.kids.get(g.id) || []).map(function (k) { return branch(k, depth + 1); }).join('');
+      if (g.id === home && !inner) return '';
+      return '<button type="button" role="menuitem" data-to="' + esc(g.id) + '" title="' + esc(g.n) + '" style="padding-left:' + (9 + Math.min(depth, 8) * 14) + 'px"' + (g.id === home ? ' disabled' : '') + '>' +
+        esc(g.n) + (g.id === home ? ' <i>(already here)</i>' : '') + '</button>' + inner;
+    };
+    (T.kids.get('') || []).forEach(function (g) { html.push(branch(g, 0)); });
+    if (!html.join('')) { status('There is no other group to move it to: press Ctrl+G to make a new one'); return; }
+    var n = S.sel.length, g1 = pickedGroup();
+    $('#groupMenuHead').textContent = (home === '' && !q.gids.length ? 'Add ' : 'Move ') + (g1 ? '"' + g1.n + '"' : n === 1 ? nameOfLabel(S.sel[0]) || hex(S.colors[S.sel[0]]) : n + ' areas') + ' to';
+    $('#groupMenuList').innerHTML = html.join('');
+    groupMenu.hidden = false;
+    var r = vp.getBoundingClientRect(), at = mouseAt || { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    groupMenu.style.left = clamp(at.x + 4, 8, Math.max(8, window.innerWidth - groupMenu.offsetWidth - 8)) + 'px';
+    groupMenu.style.top = clamp(at.y + 4, 8, Math.max(8, window.innerHeight - groupMenu.offsetHeight - 8)) + 'px';
+    groupMenu.querySelector('button:not(:disabled)').focus();
+  }
+  function closeGroupMenu() {
+    if (groupMenu.hidden) return;
+    groupMenu.hidden = true;
+    vp.focus();   // so the page's keys work again
+  }
+  groupMenu.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    closeGroupMenu();
+    if (!groupById(b.dataset.to)) return;
+    var q = selectionParts();
+    moveToGroup(q.labs, q.gids, b.dataset.to);
+  });
+  groupMenu.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey) { closeGroupMenu(); return; }
+    e.stopPropagation();   // these keys mean something else on the page
+    var items = $$('#groupMenuList button:not(:disabled)'), i = items.indexOf(document.activeElement), k = e.key;
+    if (k === 'Escape' || k === 'Tab' || (e.altKey && e.code === 'KeyG')) { e.preventDefault(); if (!e.repeat) closeGroupMenu(); }
+    else if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); items[(i + (k === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); }
+    else if (k === 'Home' || k === 'End') { e.preventDefault(); items[k === 'Home' ? 0 : items.length - 1].focus(); }
+  });
+  document.addEventListener('pointerdown', function (e) { if (!e.target.closest('#groupMenu')) closeGroupMenu(); }, true);
+  window.addEventListener('resize', closeGroupMenu);
+
+  /* Dragging rows of the list: onto a group (or an area in it) puts them in it, onto the Locked part takes
+     areas out of their group, onto the Groups heading takes a group to the top level. Dragging a selected
+     row takes the whole selection along. */
+  (function () {
+    var ul = $('#palette'), d = null;
+    // where a drop here would go: { to: group or '', row: the row to light up }, or null
+    var target = function (e) {
+      var li = e.target.closest && e.target.closest('li');
+      if (!d || !li) return null;
+      var to = li.dataset.g || li.dataset.in || '';
+      if (to) return { to: to, row: $('#palette li[data-g="' + to + '"]') || li };
+      if (li.dataset.sec === 'groups') return d.gids.length ? { to: '', row: li } : null;
+      if (li.dataset.sec === 'locked' || (li.dataset.l && isLockLabel(+li.dataset.l))) return { to: '', row: $('#palette li[data-sec="locked"]') };
+      return null;
+    };
+    var light = function (row) { $$('#palette li.drop').forEach(function (n) { if (n !== row) n.classList.remove('drop'); }); if (row) row.classList.add('drop'); };
+    ul.addEventListener('dragstart', function (e) {
+      var li = e.target.closest && e.target.closest('li');
+      if (!li || !(li.dataset.g || li.dataset.l) || (recol && recol.picking)) { e.preventDefault(); return; }
+      var g = li.dataset.g, L = +li.dataset.l;
+      if (g ? S.selG.indexOf(g) >= 0 : S.sel.indexOf(L) >= 0) {
+        d = selectionParts();
+        // an area inside a picked group: its row goes on its own
+        if (!g && d.labs.indexOf(L) < 0) d = { gids: [], labs: [L] };
+      } else d = g ? { gids: [g], labs: [] } : { gids: [], labs: [L] };
+      d.ver = S.labVer;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('application/x-flater', '1');   // Firefox needs some data to drag
+    });
+    ul.addEventListener('dragover', function (e) {
+      if (!d) return;
+      var t = target(e);
+      light(t && t.row);
+      if (t) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
+    });
+    ul.addEventListener('dragleave', function (e) { if (d && !ul.contains(e.relatedTarget)) light(null); });
+    ul.addEventListener('drop', function (e) {
+      var t = target(e), q = d;
+      if (!q) return;
+      e.preventDefault(); light(null); d = null;
+      if (t && q.ver === S.labVer) moveToGroup(q.labs, q.gids, t.to);   // not if the page was re-flatted meanwhile
+    });
+    ul.addEventListener('dragend', function () { d = null; light(null); });
+  })();
+
   // K: lock the selection, or unlock it when everything selected is already locked.
   function toggleLock() {
     if (!S.sel.length) { status('Select areas first, then press K to lock them'); return; }
@@ -642,6 +920,7 @@
     // a merged area keeps a locked area's name, whatever order the areas were picked in; with
     // several named ones, the first picked wins
     var nm = oldIds.map(function (id) { var e = lockEntry(id); return (e && e.n) || ''; }).filter(Boolean)[0];
+    var gr = oldIds.map(groupOfLock).filter(Boolean)[0];   // and the first group, the same way
     selectLocks([]);
     commit(function (ed) { ed.merges.push(pts); }, false);
     if (!mask) return;
@@ -651,6 +930,7 @@
       var e = { id: id, c: c };
       if (fx) e.fx = 1;
       if (nm) e.n = nm;
+      if (gr) e.g = gr;
       ed.locks.push(e);
     }, false);
     if (select) selectLocks([id]);
@@ -675,6 +955,7 @@
       var e = { id: addMask(Uint32Array.from(runs)), c: old.c >>> 0 };
       if (old.fx) e.fx = 1;
       if (old.n) e.n = old.n;
+      if (old.g) e.g = old.g;
       swap.set(id, e);
     });
     return { swap: swap };
@@ -748,8 +1029,9 @@
     var pairs = [];
     over.forEach(function (n, key) { pairs.push([n, Math.floor(key / 65536), key % 65536]); });
     pairs.sort(function (a, b) { return b[0] - a[0]; });
-    var colOf = new Map(), nameOf = new Map(), usedOld = new Set();
+    var colOf = new Map(), nameOf = new Map(), grpOf = new Map(), usedOld = new Set();
     pairs.forEach(function (pr) {
+      if (!grpOf.has(pr[1])) grpOf.set(pr[1], locks[idx[pr[2] - 1]].g);   // every piece stays in the group
       if (colOf.has(pr[1]) || usedOld.has(pr[2])) return;
       var old = locks[idx[pr[2] - 1]];
       colOf.set(pr[1], old.c >>> 0); usedOld.add(pr[2]);
@@ -762,6 +1044,7 @@
       if (cc == null) { cc = freshColor(pal, []); pal = Uint32Array.from(Array.prototype.slice.call(pal).concat([cc])); }
       var e = { id: addMask(rle), c: cc };
       if (nameOf.has(piece)) e.n = nameOf.get(piece);
+      if (grpOf.get(piece)) e.g = grpOf.get(piece);
       fresh.push(e);
     });
     var first = Math.min.apply(null, idx), out = [];
@@ -993,17 +1276,34 @@
     $('#palCount').textContent = regs.length ? regs.length + ' colours' : '0';
     if (!regs.length) { ul.innerHTML = ''; $('#palStats').textContent = S.gray ? 'Generating…' : 'Open an ink page to start.'; return; }
     var smallest = regs[regs.length - 1].area;
-    $('#palStats').textContent = 'Every colour is used by exactly one area. Smallest area: ' + fmt(smallest) + ' px². Click to highlight, Shift-click to select several, double-click to zoom. Click a lock to lock or unlock; click a locked colour square to change the colour; double-click a locked code (or press F2) to name it.';
-    var html = [], locked = [], free = [];
-    regs.forEach(function (r) { (isLockLabel(r.label) ? locked : free).push(r); });
-    var row = function (r, lk) {
+    $('#palStats').textContent = 'Every colour is used by exactly one area. Smallest area: ' + fmt(smallest) + ' px². Click to highlight, Shift-click to select several, double-click to zoom. Click a lock to lock or unlock; click a locked colour square to change the colour; double-click a locked code (or press F2) to name it. Ctrl+G groups the selection; Alt+G moves it to an existing group.';
+    var html = [], locked = [], free = [], T = groupTree();
+    regs.forEach(function (r) { if (!isLockLabel(r.label)) free.push(r); else if (!groupOfLock(lockIdOf(r.label))) locked.push(r); });
+    var pad = function (depth) { return ' style="padding-left:' + (8 + Math.min(depth, 8) * 14) + 'px"'; };
+    var row = function (r, lk, g, depth) {
       var hx = hex(r.color), nm = lk ? nameOfLabel(r.label) : '';
-      var btn = lk ? '<button type="button" class="lk-btn" data-act="unlock" title="Unlock ' + hx + '">' + LOCK_ICON + '</button>'
+      var btn = lk ? '<button type="button" class="lk-btn" data-act="unlock" title="Unlock ' + hx + (g ? ' and take it out of its group' : '') + '">' + LOCK_ICON + '</button>'
         : '<button type="button" class="lk-btn ghost" data-act="lock" title="Lock ' + hx + '">' + LOCK_ICON + '</button>';
-      html.push('<li data-l="' + r.label + '"' + (S.sel.indexOf(r.label) >= 0 ? ' class="sel"' : '') + (nm ? ' title="' + esc(nm) + '"' : '') + '>' + (lk ? '<button type="button" class="sw" data-act="recolor" title="Change ' + hx + '" aria-label="Change ' + hx + '" style="background:' + hx + '"></button>' : '<span class="sw" style="background:' + hx + '"></span>') + '<span class="hex">' + hx + btn + (nm ? '<span class="nm">' + esc(nm) + '</span>' : '') + '</span><span class="px">' + fmt(r.area) + ' px²</span></li>');
+      html.push('<li draggable="true" data-l="' + r.label + '"' + (g ? ' data-in="' + g + '"' + pad(depth) : '') + (nm ? ' title="' + esc(nm) + '"' : '') + '>' + (lk ? '<button type="button" class="sw" data-act="recolor" title="Change ' + hx + '" aria-label="Change ' + hx + '" style="background:' + hx + '"></button>' : '<span class="sw" style="background:' + hx + '"></span>') + '<span class="hex">' + hx + btn + (nm ? '<span class="nm">' + esc(nm) + '</span>' : '') + '</span><span class="px">' + fmt(r.area) + ' px²</span></li>');
     };
-    html.push('<li class="pal-sec">' + LOCK_ICON + 'Locked<span>' + locked.length + '</span></li>');
-    if (!locked.length) html.push('<li class="pal-empty">Nothing locked yet. Point at a colour below and click its lock, or select areas and press <kbd>K</kbd>; merges and lassos lock themselves.</li>');
+    var branch = function (g, depth) {
+      var shut = S.closed.has(g.id), n = (T.all.get(g.id) || []).length, nm = esc(g.n);
+      html.push('<li class="grp" draggable="true" data-g="' + esc(g.id) + '"' + pad(depth) + ' title="' + nm + '">' +
+        '<button type="button" class="tw' + (shut ? '' : ' open') + '" aria-expanded="' + !shut + '" aria-label="' + (shut ? 'Open ' : 'Close ') + nm + '"><svg viewBox="0 0 8 8" width="8" height="8" aria-hidden="true"><path d="M2 0.5l4 3.5-4 3.5z" fill="currentColor"/></svg></button>' +
+        '<span class="gn">' + nm + '</span>' +
+        '<button type="button" class="ungrp" title="Ungroup: what is inside moves up one level" aria-label="Ungroup ' + nm + '"><svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.5"/></svg></button>' +
+        '<span class="px">' + (n ? fmt(n) + (n === 1 ? ' area' : ' areas') : 'empty') + '</span></li>');
+      if (shut) return;
+      (T.kids.get(g.id) || []).forEach(function (k) { branch(k, depth + 1); });
+      (T.areas.get(g.id) || []).forEach(function (L) { row(regs[S.regionByLabel[L]], true, g.id, depth + 1); });
+    };
+    var top = T.kids.get('') || [];
+    if (top.length) {
+      html.push('<li class="pal-sec" data-sec="groups">Groups<span>' + S.edits.groups.length + '</span></li>');
+      top.forEach(function (g) { branch(g, 0); });
+    }
+    html.push('<li class="pal-sec" data-sec="locked">' + LOCK_ICON + (top.length ? 'Locked, no group' : 'Locked') + '<span>' + locked.length + '</span></li>');
+    if (!locked.length && !top.length) html.push('<li class="pal-empty">Nothing locked yet. Point at a colour below and click its lock, or select areas and press <kbd>K</kbd>; merges and lassos lock themselves.</li>');
     locked.forEach(function (r) { row(r, true); });
     html.push('<li class="pal-sec">Generated<span>' + free.length + '</span></li>');
     free.forEach(function (r) { row(r, false); });
@@ -1017,11 +1317,13 @@
   // (clicking the only selected area again deselects it).
   function select(L, scrollList, add) {
     var i = S.sel.indexOf(L);
+    if (!add) S.selG = [];
     if (!L) S.sel = [];
     else if (add) { if (i >= 0) S.sel.splice(i, 1); else S.sel.push(L); }
     else S.sel = (i >= 0 && S.sel.length === 1) ? [] : [L];
     updateSelectionUi();
     if (L && S.sel.indexOf(L) >= 0 && scrollList) {
+      openGroups(groupOfLock(lockIdOf(L)));   // its row shows even when its group was closed
       var li = $('#palette li[data-l="' + L + '"]');
       if (li) li.scrollIntoView({ block: 'nearest' });
     }
@@ -1029,8 +1331,12 @@
   }
   function updateSelectionUi() {
     hp = null;
+    var T = groupTree(), on = new Set(S.sel);
+    var whole = function (id) { var a = T.all.get(id); return !!a && a.length > 0 && a.every(function (L) { return on.has(L); }); };
+    S.selG = S.selG.filter(whole);
     $$('#palette li.sel').forEach(function (li) { li.classList.remove('sel'); });
     S.sel.forEach(function (L) { var li = $('#palette li[data-l="' + L + '"]'); if (li) li.classList.add('sel'); });
+    $$('#palette li[data-g]').forEach(function (li) { if (whole(li.dataset.g)) li.classList.add('sel'); });
     updateSelWidget();
   }
 
@@ -1046,12 +1352,14 @@
     S.sel.forEach(function (L) { var r = S.regions[S.regionByLabel[L]]; if (r) area += r.area; if (isLockLabel(L)) nLocked++; });
     // one area: its name, or its colour code; several: how many
     var one = n === 1 ? S.regions[S.regionByLabel[S.sel[0]]] : null;
-    $('#selWCount').textContent = one ? (nameOfLabel(S.sel[0]) || hex(one.color)) : n + ' areas';
-    $('#selWInfo').textContent = fmt(area) + ' px²' + (nLocked ? ' · ' + (n === 1 ? 'locked' : nLocked === n ? 'all locked' : nLocked + ' locked') : '');
+    var g1 = pickedGroup();
+    $('#selWCount').textContent = g1 ? g1.n : one ? (nameOfLabel(S.sel[0]) || hex(one.color)) : n + ' areas';
+    $('#selWInfo').textContent = (g1 ? n + (n === 1 ? ' area · ' : ' areas · ') : '') + fmt(area) + ' px²' + (nLocked ? ' · ' + (n === 1 ? 'locked' : nLocked === n ? 'all locked' : nLocked + ' locked') : '');
     $('#selWMerge').hidden = n < 2;
     // the same as K: Lock while any is unlocked, Unlock once all are locked
     $('#selWLock').hidden = nLocked === n;
     $('#selWUnlock').hidden = nLocked < n;
+    $('#selWUngroup').hidden = !S.selG.length;
     w.hidden = false;
     placeSelWidget(selWPos);   // its width changes with what it shows, so keep it inside
   }
@@ -1092,6 +1400,8 @@
     act('#selWMerge', mergeSelected);
     act('#selWLock', lockSelected);
     act('#selWUnlock', unlockSelected);
+    act('#selWGroup', groupSelected);
+    act('#selWUngroup', ungroupSelected);
     act('#selWClose', deselectAll);
   })();
   /* Naming: double-click a locked colour in the list, or press F2 with one locked area selected.
@@ -1101,21 +1411,27 @@
     var li = $('#palette li[data-l="' + L + '"]');
     if (!li || !isLockLabel(L)) return;
     if (li.querySelector('.nm-edit')) { li.querySelector('.nm-edit').focus(); return; }
+    editName(li, li.querySelector('.nm'), li.querySelector('.hex'), nameOfLabel(L), function (v) { return nameLock(L, v); });
+    status('Type a name and press Enter; Esc leaves it as it was, an empty name removes it');
+  }
+  // Type a name in place of nmEl (or at the end of `into`). keep(name) returns true when it redrew the list.
+  function editName(li, nmEl, into, value, keepIt) {
     li.scrollIntoView({ block: 'nearest' });
-    var nmEl = li.querySelector('.nm'), box = document.createElement('input');
+    var box = document.createElement('input');
     box.className = 'nm-edit';
     box.type = 'text';
     box.maxLength = 60;
     box.placeholder = 'Name';
     box.spellcheck = false;
     box.autocomplete = 'off';
-    box.value = nameOfLabel(L);
-    if (nmEl) nmEl.replaceWith(box); else li.querySelector('.hex').appendChild(box);
+    box.value = value;
+    li.draggable = false;   // so the mouse can select text in the box
+    if (nmEl) nmEl.replaceWith(box); else into.appendChild(box);
     var done = false;
     var finish = function (keep) {
       if (done) return;
       done = true;
-      if (!(keep && nameLock(L, box.value))) renderPalette();   // a new name redraws the list itself
+      if (!(keep && keepIt(box.value))) renderPalette();   // a new name redraws the list itself
     };
     box.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { e.preventDefault(); finish(true); }
@@ -1123,9 +1439,10 @@
     });
     box.addEventListener('blur', function () { finish(true); });
     box.focus(); box.select();
-    status('Type a name and press Enter; Esc leaves it as it was, an empty name removes it');
   }
   function focusName() {
+    var g = pickedGroup();
+    if (g) { renameGroup(g.id); return; }
     if (S.sel.length !== 1 || !isLockLabel(S.sel[0])) { status(S.sel.length === 1 ? 'Lock the area first (K, or the lock in the colour list), then name it' : 'Select one locked area to name it'); return; }
     startRename(S.sel[0]);
   }
@@ -1150,23 +1467,37 @@
     mergeAndLock(labs, labs.map(innerPoint).filter(Boolean), true);
   }
   $('#palette').addEventListener('click', function (e) {
-    var li = e.target.closest('li'); if (!li || !li.dataset.l) return;
+    var li = e.target.closest('li'); if (!li) return;
     if (e.target.closest('.nm-edit')) return;
+    if (li.dataset.g) {
+      if (recol && recol.picking) return;
+      if (e.target.closest('.tw')) toggleGroup(li.dataset.g);
+      else if (e.target.closest('.ungrp')) { if (e.detail < 2) ungroup([li.dataset.g]); }
+      else selectGroup(li.dataset.g, e.shiftKey);
+      return;
+    }
+    if (!li.dataset.l) return;
     var L = +li.dataset.l, act = e.target.closest('.lk-btn'), sw = e.target.closest('button.sw');
     if (recol && recol.picking) { takeRecolor(L); return; }
     if (sw) { if (e.detail < 2) openRecolor(L, sw); return; }
     if (act) {
       // the lock on a row locks or unlocks just that colour (a second click of a double-click is ignored)
       if (e.detail > 1) return;
-      S.sel = [L]; updateSelectionUi();
+      S.sel = [L]; S.selG = []; updateSelectionUi();
       if (act.dataset.act === 'lock') lockSelected(); else unlockSelected();
       return;
     }
     select(L, false, e.shiftKey);
   });
   $('#palette').addEventListener('dblclick', function (e) {
-    var li = e.target.closest('li'); if (!li || !li.dataset.l) return;
-    if (e.target.closest('.lk-btn, .nm-edit, button.sw')) return;
+    var li = e.target.closest('li'); if (!li) return;
+    if (e.target.closest('.lk-btn, .nm-edit, button.sw, .tw, .ungrp')) return;
+    if (li.dataset.g) {
+      if (S.selG.indexOf(li.dataset.g) < 0) selectGroup(li.dataset.g);
+      if (e.target.closest('.gn')) renameGroup(li.dataset.g); else if (S.sel.length) zoomToSelection();
+      return;
+    }
+    if (!li.dataset.l) return;
     var L = +li.dataset.l;
     // double-click the colour code or name of a locked colour to name it; elsewhere it zooms
     if (isLockLabel(L) && e.target.closest('.hex')) { if (S.sel.indexOf(L) < 0) select(L, false); startRename(L); return; }
@@ -1175,8 +1506,18 @@
   });
 
   function zoomToRegion(L) {
-    var r = S.regions[S.regionByLabel[L]]; if (!r) return;
-    var b = r.bbox, bw = b[2] - b[0] + 1, bh = b[3] - b[1] + 1;
+    var r = S.regions[S.regionByLabel[L]]; if (r) zoomToBox(r.bbox);
+  }
+  function zoomToSelection() {
+    var b = [S.w, S.h, -1, -1];
+    S.sel.forEach(function (L) {
+      var q = S.regions[S.regionByLabel[L]].bbox;
+      b = [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[2]), Math.max(b[3], q[3])];
+    });
+    zoomToBox(b);
+  }
+  function zoomToBox(b) {
+    var bw = b[2] - b[0] + 1, bh = b[3] - b[1] + 1;
     var vw = vp.clientWidth, vh = vp.clientHeight;
     var z = clamp(Math.min(vw / (bw * 2.2), vh / (bh * 2.2)), 0.05, 16);
     S.view.z = z;
@@ -1293,7 +1634,7 @@
   /* Tools & pointer                                                    */
   /* ------------------------------------------------------------------ */
   var TOOL_HINTS = {
-    pick: 'Click an area to highlight its colour in the list. Shift-click more areas, then press Enter or Ctrl+E to make them one colour; merged areas are locked. K locks or unlocks the selection (or click the lock beside a colour in the list): locked areas keep their shape and colour whatever the sliders do. Ctrl+D deselects, Ctrl+I inverts the selection. Drag, middle-drag or hold Space to pan. Scroll to move up and down, Shift + scroll to move sideways, Ctrl + scroll to zoom.',
+    pick: 'Click an area to highlight its colour in the list. Shift-click more areas, then press Enter or Ctrl+E to make them one colour; merged areas are locked. K locks or unlocks the selection (or click the lock beside a colour in the list): locked areas keep their shape and colour whatever the sliders do. Ctrl+G puts the selection in a new group (and locks it), Alt+G in an existing one; click a group in the list to select everything in it. Ctrl+D deselects, Ctrl+I inverts the selection. Drag, middle-drag or hold Space to pan. Scroll to move up and down, Shift + scroll to move sideways, Ctrl + scroll to zoom.',
     merge: 'Drag across areas that should be one colour. Every area the stroke touches is merged into the first one.',
     barrier: 'Draw over a break in an outline. Areas re-split along the line. The line is a guide only; it is not exported.',
     erase: 'Drag over gap lines to remove them.',
@@ -2191,10 +2532,10 @@
   function fillAll() {
     if (!ensureRegion()) return;
     var mark = Uint8Array.from(region.m), n = region.n, near = nearColors(mark);
-    var cv = carveLocks(mark), c = freshColor(allColors(), near), id = addMask(rleOf(mark));
+    var cv = carveLocks(mark), c = freshColor(allColors(), near), id = addMask(rleOf(mark)), gr = groupUnder(mark);
     commit(function (ed) {
       ed.locks = swapLocks(ed.locks, cv);
-      ed.locks.push({ id: id, c: c, fx: 1 });
+      ed.locks.push(inGroup({ id: id, c: c, fx: 1 }, gr));
     }, false);
     lassoClosedAt = Date.now();
     setRegion(null); updateUndoButtons();
@@ -2206,12 +2547,13 @@
     if (!ensureRegion()) return;
     var i0 = pixelAt(p); if (i0 < 0 || !region.m[i0]) return;
     var lab = S.labels, A = lab[i0], mark = Uint8Array.from(region.m), n = region.n;
-    var idA = lockIdOf(A), cv = carveLocks(mark, idA), c = S.colors[A] >>> 0, nmA = nameOfLabel(A);
+    var idA = lockIdOf(A), cv = carveLocks(mark, idA), c = S.colors[A] >>> 0, nmA = nameOfLabel(A), gr = groupOfLock(idA);
     var id = addMask(masksBy(function (i) { return mark[i] || lab[i] === A ? 1 : 0; }).get(1));
     commit(function (ed) {
       ed.locks = swapLocks(ed.locks, cv, idA);
       var e = { id: id, c: c, fx: 1 };
       if (nmA) e.n = nmA;
+      if (gr) e.g = gr;
       ed.locks.push(e);
     }, false);
     lassoClosedAt = Date.now();
@@ -2222,11 +2564,11 @@
   function fillPart(p) {
     if (!ensureRegion()) return;
     var pc = pieceAt(p); if (!pc) return;
-    var mark = markOf(new Set([pc.id])), cv = carveLocks(mark), c = freshColor(allColors(), [S.colors[pc.L]]);
+    var mark = markOf(new Set([pc.id])), cv = carveLocks(mark), c = freshColor(allColors(), [S.colors[pc.L]]), gr = groupUnder(mark);
     var id = addMask(rleOf(mark));
     commit(function (ed) {
       ed.locks = swapLocks(ed.locks, cv);
-      ed.locks.push({ id: id, c: c, fx: 1 });
+      ed.locks.push(inGroup({ id: id, c: c, fx: 1 }, gr));
     }, false);
     hp = null; drawPiece(); updateUndoButtons();
     status('New area ' + hex(c) + ' · ' + fmt(pc.n) + ' px², locked. Fill another part, or Enter / Esc when done.');
@@ -2235,12 +2577,13 @@
   function extendPart(d) {
     if (!d.pieces.length) { status('Drag from an area across other colours in the selection to extend it over them'); drawPiece(); return; }
     var A = d.A, lab = S.labels, mark = markOf(new Set(d.pieces.map(function (pc) { return pc.id; })));
-    var idA = lockIdOf(A), cv = carveLocks(mark, idA), c = S.colors[A] >>> 0, nmA = nameOfLabel(A);
+    var idA = lockIdOf(A), cv = carveLocks(mark, idA), c = S.colors[A] >>> 0, nmA = nameOfLabel(A), gr = groupOfLock(idA);
     var id = addMask(masksBy(function (i) { return mark[i] || lab[i] === A ? 1 : 0; }).get(1));
     commit(function (ed) {
       ed.locks = swapLocks(ed.locks, cv, idA);
       var e = { id: id, c: c, fx: 1 };
       if (nmA) e.n = nmA;
+      if (gr) e.g = gr;
       ed.locks.push(e);
     }, false);
     hp = null; drawPiece(); updateUndoButtons();
@@ -2251,10 +2594,10 @@
     if (!d.pieces.length) { drawPiece(); return; }
     var mark = markOf(new Set(d.pieces.map(function (pc) { return pc.id; }))), n = 0;
     for (var q = 0; q < S.N; q++) n += mark[q];
-    var cv = carveLocks(mark), c = freshColor(allColors(), nearColors(mark)), id = addMask(rleOf(mark));
+    var cv = carveLocks(mark), c = freshColor(allColors(), nearColors(mark)), id = addMask(rleOf(mark)), gr = groupUnder(mark);
     commit(function (ed) {
       ed.locks = swapLocks(ed.locks, cv);
-      ed.locks.push({ id: id, c: c, fx: 1 });
+      ed.locks.push(inGroup({ id: id, c: c, fx: 1 }, gr));
     }, false);
     hp = null; drawPiece(); updateUndoButtons();
     status('New area ' + hex(c) + ' from ' + (d.pieces.length === 1 ? 'one colour' : d.pieces.length + ' colours') + ' · ' + fmt(n) + ' px², locked. Carry on, or Enter / Esc when done.');
@@ -2315,7 +2658,8 @@
     var r = S.regions[S.regionByLabel[L]];
     if (!r) return;
     var nm = isLockLabel(L) ? nameOfLabel(L) : '';
-    $('#hoverOut').innerHTML = '<i style="background:' + hex(r.color) + '"></i>' + (nm ? '<b>' + esc(nm) + '</b> ' : '') + hex(r.color) + ' · ' + fmt(r.area) + ' px²';
+    var path = groupChain(groupOfLock(lockIdOf(L))).reverse().map(function (id) { return esc(groupById(id).n) + ' › '; }).join('');
+    $('#hoverOut').innerHTML = '<i style="background:' + hex(r.color) + '"></i>' + path + (nm ? '<b>' + esc(nm) + '</b> ' : '') + hex(r.color) + ' · ' + fmt(r.area) + ' px²';
   }
 
   /* ------------------------------------------------------------------ */
@@ -2411,13 +2755,14 @@
       for (i = 0; i < N; i++) if (mark[i] && labs[i] !== A) break;
       if (i === N) { status('That is ' + hex(c) + ' already'); return; }
     }
-    var cv = carveLocks(mark, idA);
+    var cv = carveLocks(mark, idA), gr = A ? groupOfLock(idA) : groupUnder(mark);
     var id = addMask(A ? masksBy(function (q) { return mark[q] || labs[q] === A ? 1 : 0; }).get(1) : rleOf(mark));
     selectLocks([]);
     commit(function (ed) {
       ed.locks = swapLocks(ed.locks, cv, idA);
       var e = { id: id, c: c, fx: 1 };
       if (nmA) e.n = nmA;
+      if (gr) e.g = gr;
       ed.locks.push(e);
     }, false);
     status(A ? 'Filled ' + fmt(n) + ' px² into ' + hex(c) + ', locked' : 'New area ' + hex(c) + ' · ' + fmt(n) + ' px², locked');
@@ -2608,6 +2953,7 @@
     var o = { id: addMask(masksBy(function (p) { return lab[p] === A || lab[p] === B ? 1 : 0; }).get(1)), c: c };
     if (e.fx || (eb && eb.fx)) o.fx = 1;
     if (e.n || (eb && eb.n)) o.n = e.n || eb.n;
+    inGroup(o, groupOfLock(id) || groupOfLock(idB));
     var pts = [innerPoint(B), innerPoint(A)].filter(Boolean);
     selectLocks([]);
     commit(function (ed) {
@@ -2679,9 +3025,17 @@
     var was = S.edits;
     if (str !== now) {
       var before = inputsKey(S.edits);
+      // locked areas are numbered anew, so the selection is carried over by lock
+      var ids = S.sel.map(lockIdOf).filter(Boolean), free = S.sel.filter(function (L) { return S.base && L <= S.base.K; }), gs = S.selG;
       S.edits = fullEdits(JSON.parse(str));
+      S.sel = [];
       markDirty();
       afterEditChange(inputsKey(S.edits) !== before);
+      if (S.regionByLabel) {
+        S.sel = free.concat(ids.map(labelOfLock)).filter(function (L) { return L && S.regionByLabel[L] >= 0; });
+        S.selG = gs;
+        updateSelectionUi(); renderHighlight();
+      }
     }
     var reopened = restoreSelection(x);
     return { x: x, was: was, reopened: reopened };
@@ -2806,10 +3160,62 @@
       pngWithDpi(blob, currentDpi()).then(function (b) { download(b, name); status('Saved ' + name + ' (' + S.w + ' × ' + S.h + ' px)'); });
     }, 'image/png');
   }
-  $('#btnExportFlat').addEventListener('click', function () {
+  function flatReady(on) { ['#btnExportFlat', '#btnExportMore', '#btnLoadFlat'].forEach(function (s) { $(s).disabled = !on; }); }
+  function saveFlat() {
     if (!S.labels) return;
     saveCanvas(cFlat, S.name + '_flat.png');
-  });
+  }
+  // What the selection is called: its group, its one area, or null for a mix.
+  function selectionName() {
+    var g = pickedGroup();
+    if (g) return g.n;
+    return S.sel.length === 1 ? nameOfLabel(S.sel[0]) || hex(S.colors[S.sel[0]]) : null;
+  }
+  // Only the selected areas, at the size of the page, with everything else transparent.
+  function saveSelected() {
+    if (!S.labels || !S.sel.length) return;
+    var c = document.createElement('canvas'); c.width = S.w; c.height = S.h;
+    var ctx = c.getContext('2d'), img = ctx.createImageData(S.w, S.h), u = new Uint32Array(img.data.buffer), lab = S.labels;
+    var lut = new Uint32Array(S.K + 1);
+    S.sel.forEach(function (L) { lut[L] = abgr(S.colors[L]); });
+    for (var i = 0; i < S.N; i++) u[i] = lut[lab[i]];
+    ctx.putImageData(img, 0, 0);
+    var nm = (selectionName() || 'selected').replace(/[<>:"\/\\|?*#\x00-\x1f]/g, '').trim() || 'selected';
+    saveCanvas(c, S.name + '_' + nm + '_flat.png');
+  }
+  /* The arrow beside Save flat: save the whole flat, or only the selection. */
+  (function () {
+    var btn = $('#btnExportMore'), menu = $('#exportMenu'), items = [$('#exWhole'), $('#exSel')];
+    var close = function (back) {
+      if (menu.hidden) return;
+      menu.hidden = true; btn.setAttribute('aria-expanded', 'false');
+      if (back) btn.focus(); else vp.focus();   // so the page's keys work again
+    };
+    var open = function () {
+      var n = S.sel.length, nm = n ? selectionName() : null;
+      items[1].disabled = !n;
+      $('#exSelNote').textContent = !n ? (region ? 'Not for a lasso selection: select whole areas' : 'Select a group or areas first')
+        : (nm ? nm + (n > 1 ? ', ' + n + ' areas' : '') : n + ' areas') + '; the rest is transparent';
+      menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
+      items[0].focus();
+    };
+    btn.addEventListener('click', function () { if (menu.hidden) open(); else close(); });
+    items[0].addEventListener('click', function () { close(); saveFlat(); });
+    items[1].addEventListener('click', function () { close(); saveSelected(); });
+    menu.addEventListener('keydown', function (e) {
+      if (e.ctrlKey || e.metaKey) return;
+      e.stopPropagation();   // these keys mean something else on the page
+      if (e.key === 'Escape') { e.preventDefault(); close(true); }
+      else if (e.key === 'Tab') close();
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        var next = items[1 - items.indexOf(document.activeElement)];
+        if (next && !next.disabled) next.focus();
+      }
+    });
+    document.addEventListener('pointerdown', function (e) { if (!e.target.closest('.split')) close(); }, true);
+  })();
+  $('#btnExportFlat').addEventListener('click', saveFlat);
   $('#btnExportInk').addEventListener('click', function () {
     if (!S.gray) return;
     var c = document.createElement('canvas'); c.width = S.w; c.height = S.h;
@@ -2918,25 +3324,31 @@
     }).catch(function (err) { console.error(err); no('It could not be read.'); });
   }
   function useFlat(f, name) {
-    var colors = f.colors, used = new Set(colors.slice(1)), moved = 0, names = new Map(), kept = 0;
+    var colors = f.colors, used = new Set(colors.slice(1)), moved = 0, names = new Map(), kept = 0, grps = new Map();
     // pure black and white stay ink and paper, so an area with one of them moves a shade
     colors.forEach(function (c, k) {
       if (!k || (c !== 0 && c !== 0xFFFFFF)) return;
       colors[k] = nearestFree(c, function (q) { return used.has(q); });
       used.add(colors[k]); moved++;
     });
-    S.edits.locks.forEach(function (lk) { if (lk.n) names.set(lk.c >>> 0, lk.n); });
+    S.edits.locks.forEach(function (lk) { if (lk.n) names.set(lk.c >>> 0, lk.n); if (lk.g) grps.set(lk.c >>> 0, lk.g); });
     var locks = [];
     masksBy(function (p) { return f.labels[p]; }).forEach(function (rle, k) {
       var e = { id: addMask(rle), c: colors[k], fx: 1 }, n = names.get(e.c);
       if (n) { e.n = n; kept++; }
+      inGroup(e, grps.get(e.c));
       locks.push(e);
     });
     var open = openLassoOf();
     if (lasso) dropLasso();
     S.pendingRelock = null;
     S.sel = [];
-    commit(function (ed) { ed.locks = locks; }, false);
+    var full = new Set();
+    locks.forEach(function (lk) { groupChain(lk.g).forEach(function (id) { full.add(id); }); });
+    commit(function (ed) {
+      ed.locks = locks;
+      ed.groups = ed.groups.filter(function (g) { return full.has(g.id); });   // groups left with nothing go
+    }, false);
     if (open) S.undoX[S.undoX.length - 1].open = open;   // a lasso being drawn comes back with the undo
     if (region) setRegion(null);
     updateUndoButtons();
@@ -3036,7 +3448,8 @@
       viewMode: S.viewMode,
       inkOpacity: +$('#inkOpacity').value,
       showGuides: $('#showGuides').checked,
-      autoGen: $('#autoGen').checked
+      autoGen: $('#autoGen').checked,
+      closedGroups: S.edits.groups.map(function (g) { return g.id; }).filter(function (id) { return S.closed.has(id); })
     };
     if (!withSnapshot || !S.base || S.baseKey !== inputsSig()) return Promise.resolve(P);
     var base = S.base;
@@ -3080,6 +3493,15 @@
   function normalizeProject(P) {
     var ed = P.edits || {};
     P.edits = fullEdits(ed);
+    // a damaged file could have groups inside each other in a ring: those go to the top level
+    P.edits.groups.forEach(function (g) {
+      for (var up = g.p, seen = [g.id]; up; ) {
+        if (seen.indexOf(up) >= 0) { delete g.p; break; }
+        seen.push(up);
+        var u = P.edits.groups.filter(function (q) { return q.id === up; })[0];
+        up = u && u.p;
+      }
+    });
     P.undo = Array.isArray(P.undo) ? P.undo : [];
     P.redo = Array.isArray(P.redo) ? P.redo : [];
     P.params = P.params || {};
@@ -3261,7 +3683,7 @@
   window.addEventListener('blur', function () { trackMods({ shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }); });
   window.addEventListener('keydown', function (e) {
     var k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
-    if (lfDlg.open) { if (mod && /^[soedizy]$/.test(k)) e.preventDefault(); return; }   // the Load flat window has the keys
+    if (lfDlg.open) { if (mod && /^[soedizyg]$/.test(k)) e.preventDefault(); return; }   // the Load flat window has the keys
     if (mod && k === 's') { e.preventDefault(); saveProject(e.shiftKey); return; }
     // Ctrl+D works from the settings boxes too: it means nothing there, and
     // otherwise Firefox would take it as "bookmark this page". e.code keeps it on
@@ -3276,8 +3698,10 @@
     if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (mod && k === 'y') { e.preventDefault(); redo(); return; }
     if (mod && k === 'o') { e.preventDefault(); openPicker(); return; }
+    if (mod && !e.altKey && (k === 'g' || e.code === 'KeyG')) { e.preventDefault(); if (e.shiftKey) ungroupSelected(); else groupSelected(); return; }
     if (mod && k === 'e') { e.preventDefault(); mergeSelected(); return; }
     if (mod) return;
+    if (e.altKey && (k === 'g' || e.code === 'KeyG')) { e.preventDefault(); if (!e.repeat) openGroupMenu(); return; }
     if (k === 'tab' && !e.shiftKey && !e.altKey && S.w) { e.preventDefault(); if (!e.repeat) toggleFull(); return; }
     if (k === ' ') { spaceDown = true; vp.style.cursor = 'grab'; e.preventDefault(); return; }
     var tools = { v: 'pick', m: 'merge', b: 'barrier', e: 'erase', g: 'fill', l: 'lasso' };

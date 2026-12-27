@@ -21,7 +21,14 @@
   <button id="btnSaveProject" class="btn" disabled>Save project</button>
   <button id="btnLoadFlat" class="btn" disabled title="Replace the current flat with a flat PNG of the same size">Load flat…</button>
   <button id="btnExportInk" class="btn" disabled title="Download the cleaned, pure black & white ink as PNG">Save clean ink</button>
-  <button id="btnExportFlat" class="btn primary" disabled title="Download the flat as PNG, same size as the ink">Save flat</button>
+  <div class="split">
+    <button id="btnExportFlat" class="btn primary" disabled title="Download the flat as PNG, same size as the ink">Save flat</button>
+    <button id="btnExportMore" class="btn primary" disabled title="Choose what to save" aria-label="Choose what to save" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+    <div id="exportMenu" class="menu" role="menu" hidden>
+      <button type="button" role="menuitem" id="exWhole"><b>Whole flat</b><span>Every area</span></button>
+      <button type="button" role="menuitem" id="exSel"><b>Only selected</b><span id="exSelNote"></span></button>
+    </div>
+  </div>
 </header>
 
 <main>
@@ -166,6 +173,8 @@
       <button type="button" id="selWMerge" class="btn primary" title="Make the selected areas one colour, the first one picked, and lock it">Merge <kbd>Enter</kbd></button>
       <button type="button" id="selWLock" class="btn" title="Lock the selection, each area with its own colour">Lock <kbd>K</kbd></button>
       <button type="button" id="selWUnlock" class="btn" title="Unlock the selection: it goes back to the generated colours">Unlock <kbd>K</kbd></button>
+      <button type="button" id="selWGroup" class="btn" title="Put the selection in a new group and lock its areas (Alt+G: in an existing group)">Group <kbd>Ctrl+G</kbd></button>
+      <button type="button" id="selWUngroup" class="btn" title="Remove the group; what is in it stays and moves up one level (Ctrl+Shift+G)">Ungroup</button>
       <button type="button" id="selWClose" class="btn" title="Deselect">Deselect <kbd>Ctrl+D</kbd></button>
     </div>
   </div>
@@ -184,8 +193,8 @@
   <p>This replaces the current flat with the one in the PNG. Before you choose it:</p>
   <ul>
     <li><b>Every area comes in locked</b>, not just the ones you had locked. Unlocking one brings back the flat Flater generates there, not the one from the PNG.</li>
-    <li><b>Names are not in a PNG.</b> A named area keeps its name only if the PNG has exactly the same colour.</li>
-    <li><b>The PNG must be <span id="lfSize"></span></b>, the size of this page, with hard edges: no soft brushes, resizing or JPEG.</li>
+    <li><b>Names and groups are not in a PNG.</b> A named area keeps its name, and its place in a group, only if the PNG has exactly the same colour.</li>
+    <li><b>The PNG must be <span id="lfSize"></span></b>, the size of this page, with hard edges: no soft brushes, resizing, JPEG or transparent parts (so not an <i>Only selected</i> export).</li>
     <li><b>Check that it belongs to this page.</b> Flater can't tell a flat of another page that has the same size.</li>
     <li>One Ctrl+Z undoes the load.</li>
   </ul>
@@ -196,6 +205,7 @@
   </div>
   <input id="flatInput" type="file" accept="image/png" hidden>
 </dialog>
+<div id="groupMenu" class="menu" role="menu" aria-labelledby="groupMenuHead" hidden><div id="groupMenuHead" class="menu-head"></div><div id="groupMenuList"></div></div>
 <div id="dropShade" hidden><div>Drop to open</div></div>
 
 <script src="engine.js"></script>

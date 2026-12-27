@@ -47,7 +47,7 @@ A tiny area left by texture, hatching or debris, smaller than Smallest area, whi
 _Avoid_: Noise, crumb
 
 **Colour list**:
-The right-hand panel listing every colour, Locked first, then Generated; clicking one highlights its area.
+The right-hand panel listing every colour: Groups first, then Locked, then Generated; clicking one highlights its area.
 _Avoid_: Palette, swatches, layer list
 
 ## Making the flat
@@ -74,7 +74,7 @@ _Avoid_: Using "selection" to mean a single area
 Turning a selection into its opposite (Ctrl+I): a lasso selection into every pixel outside it, selected areas into every other area.
 
 **Selection panel**:
-The slim movable panel that floats over the page while areas are selected, with their summary and the Merge, Lock and Deselect buttons.
+The slim movable panel that floats over the page while areas are selected, with their summary and the Merge, Lock, Group and Deselect buttons.
 _Avoid_: Selection bar, widget, toolbar
 
 **Merge**:
@@ -189,7 +189,25 @@ _Avoid_: Fixed area, manual area
 A flat taken from a PNG instead of made by flatting; every area of it is locked, and a gap line never re-flats one.
 _Avoid_: Imported flat, external flat
 
+## Grouping
+
+**Group**:
+A named collection of locked areas and other groups, such as "Foreground". It changes nothing in the flat; an area is in one group or none.
+_Avoid_: Folder, layer, set
+
+**Sub-group**:
+A group inside another group.
+_Avoid_: Child, nested group
+
+**Ungroup**:
+Removing a group; what was in it moves up one level and stays locked.
+_Avoid_: Delete group
+
 ## Saving
+
+**Selected-only flat**:
+A PNG with only the selected groups and areas, the size of the page, transparent everywhere else.
+_Avoid_: Partial export, cut-out
 
 **Project**:
 A `.flater` file holding the ink, the settings, every hand fix and lock, the undo history and a snapshot of the flat, so it reopens exactly as saved.

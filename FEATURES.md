@@ -32,10 +32,10 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 
 ## Checking the result
 
-- **Colour list:** the right panel lists every colour with its size. Locked areas come first, under **Locked**, then the generated ones.
+- **Colour list:** the right panel lists every colour with its size: groups first (see [Groups](#groups)), then the locked areas in no group, then the generated ones.
 - **Highlighting:** click an area on the page, or a colour in the list, to highlight where that colour is used. Double-click a colour to zoom to its area.
 - **Selection:** Shift-click more areas on the page or in the list to select several. Marching ants go round the whole selection, and its rows are highlighted in the colour list.
-- **Selection panel:** while areas are selected, a slim panel floats over the page. Its top line shows the area's name or colour code (or how many areas), the total size and how many are locked. Below, in one row, are **Merge** (two or more areas), **Lock** (or **Unlock** once all are locked, like K) and **Deselect**, each with its key inside the button. Drag it by its top bar to move it. It stays inside the page area, and it comes back where you left it, even after a reload (the place is kept in this browser).
+- **Selection panel:** while areas are selected, a slim panel floats over the page. Its top line shows the area's name or colour code (or how many areas), the total size and how many are locked. Below, in one row, are **Merge** (two or more areas), **Lock** (or **Unlock** once all are locked, like K), **Group**, **Ungroup** (when a group is selected) and **Deselect**. Drag it by its top bar to move it. It stays inside the page area, and it comes back where you left it, even after a reload (the place is kept in this browser).
 - **Status bar:** pointing at an area shows its colour, its size and (for a named locked area) its name.
 - **Views:** Flat + original ink, Flat, Clean ink and Original. Ink opacity sets how strongly the ink shows over the flat. Keys: A Flat + original ink, F Flat, C Clean ink, O Original. The status bar names the view.
   - **Tap** a view key to switch to that view.
@@ -193,6 +193,34 @@ Click the colour square of a locked colour in the list. A panel opens with a col
 - **Lasso fills and gap lines:** a lasso fill leaves the rest of the area with its name. A gap line keeps the name on the piece that keeps the colour, and the new pieces have none.
 - **Undo:** naming is an undo step.
 
+## Groups
+
+Groups collect areas by name, inside each other as deep as you like: a **Foreground** group with two characters in it, each with a shirt, trousers and a scarf. They show at the top of the colour list, above the locked and generated colours.
+
+- **Making one:** select areas, groups or both and press Ctrl+G (or **Group** in the selection panel), then type a name. The new group goes inside the innermost group everything selected shares, so grouping two areas of Character 1 makes a sub-group of Character 1.
+- **Moving to an existing group:** select areas or groups and press Alt+G. A menu opens at the cursor with the groups, indented as in the list. Click one (or use the arrow keys and Enter) to move the selection there from the group it is in, or add it if it is in none.
+  - The group the selection is already in is left out. When it has sub-groups to choose from, it shows greyed out above them.
+  - A selected group can't go inside itself, so it and its sub-groups are left out.
+  - Esc, Alt+G again or a click elsewhere closes the menu.
+- **Grouping locks:** generated areas are made anew by flatting, so they are locked as they go into a group.
+- **One place each:** an area is in one group or none. Every colour is still used by one area only.
+- **Selecting:** click a group to select everything in it, sub-groups included; Shift-click adds or removes it. Double-click its row to zoom to it. Clicking the page still selects one area, and opens its group in the list.
+- **Opening and closing:** the arrow on the row. The project remembers which groups are closed.
+- **Renaming:** double-click the name, or select the group and press F2.
+- **Dragging:** drag rows onto a group to move them into it. Drag areas onto the **Locked** part to take them out, or a group onto the **Groups** heading to move it to the top level. Dragging a selected row takes the whole selection along.
+- **Ungrouping:** Ctrl+Shift+G, **Ungroup** in the selection panel, or the × on the row. Nothing is deleted: the areas and sub-groups move up one level, and the areas stay locked.
+- **Undo:** each change is one step, and naming a new group is part of making it.
+
+When a grouped area changes:
+
+- **Cut by a lasso or fill:** the rest stays in its group. A new area cut from one group joins the innermost group that holds all of it (up to 2% may stray outside, for lassos drawn along the ink); one that crosses out of every group is in none.
+- **Grown:** it stays in its group.
+- **Split by a gap line:** every piece stays in the group.
+- **Merged:** the result goes in the group of the first area picked that has one.
+- **Unlocked:** it leaves its group.
+
+To save only a group, see [Exporting](#exporting).
+
 ## Undo and redo
 
 - Ctrl+Z undoes and Ctrl+Shift+Z (or Ctrl+Y) redoes, up to 200 steps.
@@ -216,17 +244,21 @@ Click the colour square of a locked colour in the list. A panel opens with a col
 **Load flat…** replaces the current flat with a flat PNG, such as one saved from Flater and changed in Photoshop. A window lists what to know before you choose the file; you can also drop the PNG on that window.
 
 - **All locked:** each colour in the PNG becomes one area, and every area comes in locked, so the settings and **Generate flats** don't change it. Unlocking one brings back the flat Flater generates there. A gap line doesn't re-flat a loaded area.
-- **Names:** a PNG has none. A named area keeps its name if the PNG has exactly the same colour.
+- **Names and groups:** a PNG has none. An area keeps its name and its group if the PNG has exactly the same colour. Groups left with nothing in them go.
 - **Same size:** a PNG with other dimensions than the page is refused, and the message shows both sizes. A flat of another page with the same size can't be told apart, so check the file.
-- **Hard edges:** a PNG with soft edges (a soft brush, anti-aliasing, resizing, or a JPEG saved as PNG), transparent parts or more than 10,000 colours is refused, and the message says which.
+- **Hard edges:** a PNG with soft edges (a soft brush, anti-aliasing, resizing, or a JPEG saved as PNG), transparent parts (as in an **Only selected** export) or more than 10,000 colours is refused, and the message says which.
 - **Black and white:** an area of pure black or white moves to the nearest free shade.
 - **Undo:** one Ctrl+Z brings the previous flat back, with its locks and names.
 
 ## Exporting
 
-- **Save flat** writes `<name>_flat.png`.
+- **Save flat** writes `<name>_flat.png`, the whole flat.
+- **Only selected,** in the menu of the arrow beside **Save flat**, saves just the selected groups and areas in one PNG. Unlocked areas work too.
+  - It is the size of the whole page, so it lines up with the ink. Everything else is transparent, with hard edges.
+  - It is named after what is selected, such as `<name>_Character 1_flat.png`, or `<name>_selected_flat.png` for a mix.
+  - A lasso selection can't be saved this way: fill it first.
 - **Save clean ink** writes `<name>_ink.png`: the ink as pure black and white at the current threshold.
-- Both PNGs carry the DPI in the box at the top, which is read from the source file when it has one. That way *Place* in Photoshop doesn't rescale them.
+- Every PNG carries the DPI in the box at the top, which is read from the source file when it has one. That way *Place* in Photoshop doesn't rescale them.
 
 ## Keys
 
@@ -245,7 +277,9 @@ Click the colour square of a locked colour in the list. A panel opens with a col
 | Shift / Ctrl / Ctrl+Shift at a lasso's first click | Add to / subtract from / intersect with the selection |
 | Enter or Ctrl+E | Merge the selected areas (Enter also closes or finishes a lasso) |
 | K | Lock or unlock the selection |
-| F2 | Name the selected locked area |
+| F2 | Name the selected locked area or group |
+| Alt+G | Move the selection to an existing group, from a menu at the cursor |
+| Ctrl+G / Ctrl+Shift+G | Group the selection / ungroup the selected group |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 | Ctrl+S / Ctrl+Shift+S | Save the project / save a copy |
 | Ctrl+O | Open |
