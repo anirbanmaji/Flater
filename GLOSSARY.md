@@ -161,6 +161,14 @@ _Avoid_: Freeze, finalise, pin
 An optional label the user gives a locked area, such as "Sky"; generated areas have none.
 _Avoid_: Title, tag, label
 
+**Joining**:
+Making two areas one by giving a locked area the colour of another, in the panel that changes its colour.
+_Avoid_: Recolouring (that keeps the areas separate)
+
+**Free shade**:
+A colour no area has, as close as possible to a wanted one, so two areas can look alike and stay separate.
+_Avoid_: Duplicate colour, variant
+
 **Auto-lock**:
 The lock a merge or a lasso fill makes without being asked.
 _Avoid_: Implicit lock
@@ -176,6 +184,10 @@ _Avoid_: Relock (for the whole process), regenerate
 **Lasso-made area**:
 A locked area made or grown by a lasso fill, or merged with one; a gap line never re-flats it.
 _Avoid_: Fixed area, manual area
+
+**Loaded flat**:
+A flat taken from a PNG instead of made by flatting; every area of it is locked, and a gap line never re-flats one.
+_Avoid_: Imported flat, external flat
 
 ## Saving
 

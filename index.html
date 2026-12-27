@@ -19,6 +19,7 @@
   <button id="btnUndo" class="btn" title="Undo (Ctrl+Z)" disabled>Undo</button>
   <button id="btnRedo" class="btn" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
   <button id="btnSaveProject" class="btn" disabled>Save project</button>
+  <button id="btnLoadFlat" class="btn" disabled title="Replace the current flat with a flat PNG of the same size">Load flat…</button>
   <button id="btnExportInk" class="btn" disabled title="Download the cleaned, pure black & white ink as PNG">Save clean ink</button>
   <button id="btnExportFlat" class="btn primary" disabled title="Download the flat as PNG, same size as the ink">Save flat</button>
 </header>
@@ -84,7 +85,7 @@
         <input type="range" id="brush" min="1" max="60" step="1">
       </div>
       <div class="param" id="fillParam" hidden>
-        <div class="row"><label for="fillColor">Fill colour</label><span class="fill-pick"><input type="color" id="fillColor" value="#ffd400"><code id="fillHex"></code><button type="button" id="fillNew" class="btn" title="Pick a colour no area uses yet">New</button></span></div>
+        <div class="row"><label for="fillColor">Fill colour</label><span class="fill-pick"><button type="button" id="fillColor" title="Choose the fill colour" aria-label="Choose the fill colour"></button><code id="fillHex"></code><button type="button" id="fillNew" class="btn" title="Pick a colour no area uses yet">New</button></span></div>
         <p class="hint"><span id="fillNote"></span> Alt-click an area to use its colour.</p>
       </div>
     </section>
@@ -102,6 +103,7 @@
         <input type="range" id="inkOpacity" min="0" max="100" step="1" value="100">
       </div>
       <label class="check"><input type="checkbox" id="showGuides" checked> Show gap lines</label>
+      <button type="button" id="btnFull" class="btn full-btn" title="Hide the panels and bars, so only the page shows (Tab). Tab again brings them back.">Full screen <kbd>Tab</kbd></button>
     </section>
   </aside>
 
@@ -127,6 +129,7 @@
       </div>
     </div>
     <div id="busy" hidden><div class="spinner"></div><span id="busyText">Working…</span></div>
+    <div id="toast" hidden></div>
   </div>
 
   <aside id="right" class="panel">
@@ -138,6 +141,22 @@
     <ul id="palette"></ul>
   </aside>
   <div id="helpPop" class="help-pop" role="dialog" hidden><b id="helpTitle"></b><span id="helpText"></span></div>
+  <div id="recolor" class="recolor" role="dialog" aria-labelledby="rcTitle" hidden>
+    <b id="rcTitle">Change colour</b>
+    <div id="cpSv" class="cp-sv" tabindex="0" role="application" aria-label="Strength and brightness: drag, or use the arrow keys"><span class="cp-knob"></span></div>
+    <input type="range" id="cpHue" class="cp-hue" min="0" max="359" step="1" aria-label="Hue">
+    <div class="rc-row">
+      <span class="rc-pair"><span id="rcOld" title="The colour now"></span><span id="rcNew" title="The new colour"></span></span>
+      <input type="text" id="rcHex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="New colour code">
+      <button type="button" id="rcPick" class="btn" title="Take a flat colour from the page or the colour list"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2.5 13.5l.6-2.6 5.6-5.6 2 2-5.6 5.6z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8.2 4.2l3.6 3.6M9.6 5.4l2-2a1.4 1.4 0 0 1 2 2l-2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg> Pick</button>
+    </div>
+    <p class="hint" id="rcNote" aria-live="polite"></p>
+    <div class="rc-btns">
+      <button type="button" id="rcCancel" class="btn">Cancel</button>
+      <button type="button" id="rcNear" class="btn" title="Use the closest colour no area has: it looks the same, and the areas stay separate" hidden>Nearest free shade</button>
+      <button type="button" id="rcApply" class="btn primary">Change</button>
+    </div>
+  </div>
   <div id="selWidget" class="sel-widget" role="toolbar" aria-label="Selection" hidden>
     <div class="selw-head" id="selWHead" title="Drag to move">
       <span class="selw-grip" aria-hidden="true">&#8942;&#8942;</span>
@@ -160,6 +179,23 @@
   <span id="statusOut">Ready</span>
 </footer>
 
+<dialog id="loadFlat" aria-labelledby="lfTitle">
+  <h1 id="lfTitle">Load a flat PNG</h1>
+  <p>This replaces the current flat with the one in the PNG. Before you choose it:</p>
+  <ul>
+    <li><b>Every area comes in locked</b>, not just the ones you had locked. Unlocking one brings back the flat Flater generates there, not the one from the PNG.</li>
+    <li><b>Names are not in a PNG.</b> A named area keeps its name only if the PNG has exactly the same colour.</li>
+    <li><b>The PNG must be <span id="lfSize"></span></b>, the size of this page, with hard edges: no soft brushes, resizing or JPEG.</li>
+    <li><b>Check that it belongs to this page.</b> Flater can't tell a flat of another page that has the same size.</li>
+    <li>One Ctrl+Z undoes the load.</li>
+  </ul>
+  <p id="lfMsg" class="lf-msg" role="alert" hidden></p>
+  <div class="lf-btns">
+    <button type="button" id="lfCancel" class="btn">Cancel</button>
+    <button type="button" id="lfChoose" class="btn primary">Choose PNG…</button>
+  </div>
+  <input id="flatInput" type="file" accept="image/png" hidden>
+</dialog>
 <div id="dropShade" hidden><div>Drop to open</div></div>
 
 <script src="engine.js"></script>

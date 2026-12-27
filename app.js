@@ -71,7 +71,7 @@
       setBusy(null);
       status(m.K + ' areas in ' + ((Date.now() - jobStart) / 1000).toFixed(1) + ' s' + (afterFlatNote ? '. ' + afterFlatNote : ''));
       afterFlatNote = '';
-      $('#btnExportFlat').disabled = false;
+      $('#btnExportFlat').disabled = $('#btnLoadFlat').disabled = false;
     };
     worker.onerror = function (e) { busy = false; setBusy(null); status('Worker error: ' + e.message); };
   }
@@ -209,6 +209,7 @@
 
   // proj (optional): { P: parsed project, base: decoded snapshot or null } to restore instead of starting fresh
   function setImage(src, name, dpi, srcInfo, proj) {
+    closeRecolor(true);
     var P = proj && proj.P;
     var w = src.width, h = src.height, N = w * h;
     var tmp = document.createElement('canvas');
@@ -263,7 +264,7 @@
     stage.style.display = 'block';
     stage.style.width = w + 'px'; stage.style.height = h + 'px';
     ['#btnGenerate', '#btnExportInk', '#btnSaveProject'].forEach(function (s) { $(s).disabled = false; });
-    $('#btnExportFlat').disabled = true;
+    $('#btnExportFlat').disabled = $('#btnLoadFlat').disabled = true;
     if (P) {
       S.viewMode = P.viewMode || 'both';
       if (P.inkOpacity != null) { $('#inkOpacity').value = P.inkOpacity; $('#inkOpacityOut').textContent = P.inkOpacity + '%'; }
@@ -284,7 +285,7 @@
       S.base = proj.base.base;
       S.baseKey = inputsSig(); S.baseEngine = proj.base.engine;
       applyMerges();
-      $('#btnExportFlat').disabled = false;
+      $('#btnExportFlat').disabled = $('#btnLoadFlat').disabled = false;
       status(proj.base.engine === E.VERSION ? 'Opened project ' + S.name + ' (' + S.regions.length + ' colours)'
         : 'Opened project ' + S.name + '. It was flatted by an older version of Flater: press Generate flats to re-flat with the current one.');
     } else {
@@ -397,6 +398,7 @@
     renderPalette();
     renderHighlight();
     if (S.tool === 'fill') updateFillNote();
+    updateRecolor();
   }
 
   // Even-odd fill of a polygon (flat [x0, y0, x1, y1, ...] in image pixels), by pixel centres.
@@ -991,14 +993,14 @@
     $('#palCount').textContent = regs.length ? regs.length + ' colours' : '0';
     if (!regs.length) { ul.innerHTML = ''; $('#palStats').textContent = S.gray ? 'Generating…' : 'Open an ink page to start.'; return; }
     var smallest = regs[regs.length - 1].area;
-    $('#palStats').textContent = 'Every colour is used by exactly one area. Smallest area: ' + fmt(smallest) + ' px². Click to highlight, Shift-click to select several, double-click to zoom. Click a lock to lock or unlock; double-click a locked colour (or press F2) to name it.';
+    $('#palStats').textContent = 'Every colour is used by exactly one area. Smallest area: ' + fmt(smallest) + ' px². Click to highlight, Shift-click to select several, double-click to zoom. Click a lock to lock or unlock; click a locked colour square to change the colour; double-click a locked code (or press F2) to name it.';
     var html = [], locked = [], free = [];
     regs.forEach(function (r) { (isLockLabel(r.label) ? locked : free).push(r); });
     var row = function (r, lk) {
       var hx = hex(r.color), nm = lk ? nameOfLabel(r.label) : '';
       var btn = lk ? '<button type="button" class="lk-btn" data-act="unlock" title="Unlock ' + hx + '">' + LOCK_ICON + '</button>'
         : '<button type="button" class="lk-btn ghost" data-act="lock" title="Lock ' + hx + '">' + LOCK_ICON + '</button>';
-      html.push('<li data-l="' + r.label + '"' + (S.sel.indexOf(r.label) >= 0 ? ' class="sel"' : '') + (nm ? ' title="' + esc(nm) + '"' : '') + '><span class="sw" style="background:' + hx + '"></span><span class="hex">' + hx + btn + (nm ? '<span class="nm">' + esc(nm) + '</span>' : '') + '</span><span class="px">' + fmt(r.area) + ' px²</span></li>');
+      html.push('<li data-l="' + r.label + '"' + (S.sel.indexOf(r.label) >= 0 ? ' class="sel"' : '') + (nm ? ' title="' + esc(nm) + '"' : '') + '>' + (lk ? '<button type="button" class="sw" data-act="recolor" title="Change ' + hx + '" aria-label="Change ' + hx + '" style="background:' + hx + '"></button>' : '<span class="sw" style="background:' + hx + '"></span>') + '<span class="hex">' + hx + btn + (nm ? '<span class="nm">' + esc(nm) + '</span>' : '') + '</span><span class="px">' + fmt(r.area) + ' px²</span></li>');
     };
     html.push('<li class="pal-sec">' + LOCK_ICON + 'Locked<span>' + locked.length + '</span></li>');
     if (!locked.length) html.push('<li class="pal-empty">Nothing locked yet. Point at a colour below and click its lock, or select areas and press <kbd>K</kbd>; merges and lassos lock themselves.</li>');
@@ -1150,7 +1152,9 @@
   $('#palette').addEventListener('click', function (e) {
     var li = e.target.closest('li'); if (!li || !li.dataset.l) return;
     if (e.target.closest('.nm-edit')) return;
-    var L = +li.dataset.l, act = e.target.closest('.lk-btn');
+    var L = +li.dataset.l, act = e.target.closest('.lk-btn'), sw = e.target.closest('button.sw');
+    if (recol && recol.picking) { takeRecolor(L); return; }
+    if (sw) { if (e.detail < 2) openRecolor(L, sw); return; }
     if (act) {
       // the lock on a row locks or unlocks just that colour (a second click of a double-click is ignored)
       if (e.detail > 1) return;
@@ -1162,7 +1166,7 @@
   });
   $('#palette').addEventListener('dblclick', function (e) {
     var li = e.target.closest('li'); if (!li || !li.dataset.l) return;
-    if (e.target.closest('.lk-btn, .nm-edit')) return;
+    if (e.target.closest('.lk-btn, .nm-edit, button.sw')) return;
     var L = +li.dataset.l;
     // double-click the colour code or name of a locked colour to name it; elsewhere it zooms
     if (isLockLabel(L) && e.target.closest('.hex')) { if (S.sel.indexOf(L) < 0) select(L, false); startRename(L); return; }
@@ -1192,13 +1196,30 @@
   }
   function fit() {
     if (!S.w) return;
-    var vw = vp.clientWidth, vh = vp.clientHeight;
-    var z = Math.min((vw - 40) / S.w, (vh - 40) / S.h);
-    S.view.z = z;
-    S.view.tx = (vw - S.w * z) / 2;
-    S.view.ty = (vh - S.h * z) / 2;
+    S.view = fitted();
     applyView();
   }
+  function fitted() {
+    var vw = vp.clientWidth, vh = vp.clientHeight;
+    var z = Math.max(0.03, Math.min((vw - 40) / S.w, (vh - 40) / S.h));
+    return { z: z, tx: (vw - S.w * z) / 2, ty: (vh - S.h * z) / 2 };
+  }
+  /* Full screen (Tab): hides the panels and bars. The page stays where it is on the screen, or is
+     fitted again when it was fitted. Esc is left alone, since it cancels a lasso. */
+  function toggleFull() {
+    if (!S.w) return;
+    var a = vp.getBoundingClientRect(), f = fitted(), v = S.view;
+    var wasFit = Math.abs(f.z - v.z) < 1e-6 && Math.abs(f.tx - v.tx) < 1 && Math.abs(f.ty - v.ty) < 1;
+    closeHelp(); closeRecolor(true);
+    vp.focus();   // also finishes a name being typed
+    var on = document.body.classList.toggle('full'), b = vp.getBoundingClientRect();
+    if (wasFit) fit();
+    else { v.tx += a.left - b.left; v.ty += a.top - b.top; applyView(); }
+    placeSelWidget(selWPos);
+    if (!on) hideToast();
+    status(on ? 'Full screen: press Tab to bring the panels back' : 'Panels back');
+  }
+  $('#btnFull').addEventListener('click', toggleFull);
   function zoomAt(factor, cx, cy) {
     var v = S.view, nz = clamp(v.z * factor, 0.03, 40);
     factor = nz / v.z;
@@ -1314,6 +1335,7 @@
   })();
   function toolCursor() {
     if (spaceDown) return 'grab';
+    if (recol && recol.picking) return CUR.dropper;
     var t = S.tool;
     if (t === 'pick') return 'default';
     if (t === 'lasso') {
@@ -1338,6 +1360,7 @@
       dropped = lassoOpen() ? 'Lasso' : 'Lasso selection';
     }
     if (t !== 'lasso' && (lasso || region)) { if (lasso) dropLasso(); if (region) setRegion(null); updateUndoButtons(); }
+    if (t !== 'fill' && recol && recol.fill) closeRecolor(true);
     S.tool = t;
     $$('.tool').forEach(function (b) { b.classList.toggle('on', b.dataset.tool === t); });
     $('#brushParam').hidden = !(t === 'barrier' || t === 'erase');   // only these two draw with a brush
@@ -1460,9 +1483,9 @@
   vp.addEventListener('pointerdown', function (e) {
     if (!S.w) return;
     vp.focus();
-    var p = imgPt(e);
+    var p = imgPt(e), picking = recol && recol.picking;
     try { vp.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
-    if (e.button === 2 && !spaceDown && S.tool === 'lasso' && !lassoOpen() && insideBase(p)) {
+    if (e.button === 2 && !spaceDown && !picking && S.tool === 'lasso' && !lassoOpen() && insideBase(p)) {
       // right-click inside the selection fills all of it, in every mode; a right-drag does nothing
       drag = { mode: 'lassoAll', sx: e.clientX, sy: e.clientY, moved: false };
       e.preventDefault();
@@ -1474,6 +1497,7 @@
       return;
     }
     if (e.button !== 0) return;
+    if (picking) { takeRecolor(labelAt(p[0], p[1])); return; }
     var t = S.tool;
     if (t === 'pick') {
       drag = { mode: 'pick', sx: e.clientX, sy: e.clientY, tx: S.view.tx, ty: S.view.ty, moved: false, pt: p, shift: e.shiftKey };
@@ -2333,7 +2357,7 @@
   }
   // Show what a click would fill: the area in the fill colour, with marching ants round it.
   function drawFillPreview() {
-    var k = S.tool === 'fill' && !spaceDown && !mods.alt && hoverPt && S.labels ? fillAreaAt(hoverPt) : 0;
+    var k = S.tool === 'fill' && !(recol && recol.picking) && !spaceDown && !mods.alt && hoverPt && S.labels ? fillAreaAt(hoverPt) : 0;
     if (!k) { if (fillG) { clearSvg('fillprev'); fillG = null; } return; }
     if (fillG && fillG.k === k && fillG.c === fillColor && fillG.key === fillMap.key) return;
     if (!fillG) {
@@ -2357,7 +2381,7 @@
     c = (c >>> 0) & 0xFFFFFF;
     if (c === 0) c = 0x010101; else if (c === 0xFFFFFF) c = 0xFEFEFE;   // pure black and white stay ink and paper
     fillColor = c;
-    $('#fillColor').value = hex(c).toLowerCase();
+    $('#fillColor').style.background = hex(c);
     updateFillNote();
     drawFillPreview();
   }
@@ -2398,12 +2422,219 @@
     }, false);
     status(A ? 'Filled ' + fmt(n) + ' px² into ' + hex(c) + ', locked' : 'New area ' + hex(c) + ' · ' + fmt(n) + ' px², locked');
   }
-  $('#fillColor').addEventListener('input', function () { setFillColor(parseInt(this.value.slice(1), 16)); });
+  $('#fillColor').addEventListener('click', function () {
+    if (recol && recol.fill) closeRecolor(true); else if (S.colors && fillColor) openFillPicker();
+  });
   $('#fillNew').addEventListener('click', function () {
     if (!S.colors) return;
     setFillColor(freshColor(allColors(), []));
     this.blur();
   });
+
+  /* ------------------------------------------------------------------ */
+  /* The colour panel: changing a locked colour, choosing the fill colour */
+  /* ------------------------------------------------------------------ */
+  // A click on the colour square of a locked row opens a small panel beside the list. A colour another
+  // area has can't be used as it is, since each colour is one area: the panel offers to join the two
+  // areas or to take the nearest free shade.
+  // The same panel chooses the fill colour, which it changes as you go.
+  var recol = null;        // { id: lock id, or fill: true, c: the new colour, picking: taking a colour from the page }
+  function hasColor(c) { return areaOfColor(c) > 0 || S.edits.locks.some(function (lk) { return (lk.c >>> 0) === c; }); }
+  // The closest colour to c that taken(colour) is false for, never pure black or white.
+  function nearestFree(c, taken) {
+    var r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+    for (var R = 0; R < 256; R++) {
+      var best = -1, bd = Infinity;
+      for (var x = Math.max(0, r - R); x <= Math.min(255, r + R); x++) for (var y = Math.max(0, g - R); y <= Math.min(255, g + R); y++) for (var z = Math.max(0, b - R); z <= Math.min(255, b + R); z++) {
+        var ax = Math.abs(x - r), ay = Math.abs(y - g), az = Math.abs(z - b);
+        if (Math.max(ax, ay, az) !== R) continue;
+        var q = x << 16 | y << 8 | z, d = ax * ax + ay * ay + az * az;
+        if (d < bd && q !== 0 && q !== 0xFFFFFF && !taken(q)) { bd = d; best = q; }
+      }
+      if (best >= 0) return best;
+    }
+    return c;
+  }
+  function openRecolor(L, sw) {
+    var id = lockIdOf(L), e = lockEntry(id);
+    if (!e) return;
+    closeRecolor(true);
+    recol = { id: id, c: e.c >>> 0, picking: false };
+    var pop = $('#recolor');
+    pop.hidden = false;
+    setRecolor(recol.c);
+    placeRecolor(sw, $('#right').getBoundingClientRect().left - pop.offsetWidth - 8);
+  }
+  function openFillPicker() {
+    closeRecolor(true);
+    recol = { fill: true, c: fillColor, picking: false };
+    $('#recolor').hidden = false;
+    setRecolor(fillColor);
+    placeRecolor($('#fillColor'), $('#left').getBoundingClientRect().right + 8);
+  }
+  function placeRecolor(by, x) {
+    var pop = $('#recolor');
+    pop.style.left = clamp(x, 8, Math.max(8, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+    pop.style.top = clamp(by.getBoundingClientRect().top - 12, 8, Math.max(8, window.innerHeight - pop.offsetHeight - 8)) + 'px';
+    $('#rcHex').focus(); $('#rcHex').select();
+  }
+  /* The picker: a square for strength and brightness, a slider for the hue. It keeps its own hue,
+     strength and brightness, since greys have no hue and black no strength to read back. */
+  var cp = { h: 0, s: 0, v: 0 };
+  function hsvToRgb(h, s, v) {
+    var f = function (n) { var k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1)))); };
+    return f(5) << 16 | f(3) << 8 | f(1);
+  }
+  function setPicker(c) {
+    var r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255, mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+    cp.v = mx / 255;
+    cp.s = mx ? d / mx : 0;
+    if (d) cp.h = 60 * ((mx === r ? (g - b) / d + 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) % 6);
+    drawPicker();
+  }
+  function drawPicker() {
+    var k = $('.cp-knob');
+    $('#recolor').style.setProperty('--hue', cp.h);
+    k.style.left = cp.s * 100 + '%'; k.style.top = (1 - cp.v) * 100 + '%';
+    k.style.background = hex(hsvToRgb(cp.h, cp.s, cp.v));
+    $('#cpHue').value = Math.round(cp.h) % 360;
+  }
+  function pickerMoved() { drawPicker(); setRecolor(hsvToRgb(cp.h, cp.s, cp.v), false, true); }
+  (function () {
+    var sv = $('#cpSv'), down = false;
+    var at = function (e) {
+      var r = sv.getBoundingClientRect();
+      cp.s = clamp((e.clientX - r.left) / r.width, 0, 1);
+      cp.v = 1 - clamp((e.clientY - r.top) / r.height, 0, 1);
+      pickerMoved();
+    };
+    sv.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return;
+      down = true;
+      try { sv.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
+      at(e);
+    });
+    sv.addEventListener('pointermove', function (e) { if (down) at(e); });
+    ['pointerup', 'pointercancel'].forEach(function (t) { sv.addEventListener(t, function () { down = false; }); });
+    sv.addEventListener('keydown', function (e) {
+      var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key], n = e.shiftKey ? 0.1 : 0.01;
+      if (!d) return;
+      e.preventDefault();
+      cp.s = clamp(cp.s + d[0] * n, 0, 1); cp.v = clamp(cp.v + d[1] * n, 0, 1);
+      pickerMoved();
+    });
+    $('#cpHue').addEventListener('input', function () { cp.h = +this.value; pickerMoved(); });
+  })();
+  // typed: from the code box, which keeps what was typed; picked: from the picker, which is there already
+  function setRecolor(c, typed, picked) {
+    recol.c = c === 0 ? 0x010101 : c === 0xFFFFFF ? 0xFEFEFE : c;   // pure black and white stay ink and paper
+    if (!picked) setPicker(recol.c);
+    if (recol.fill && fillColor !== recol.c) setFillColor(recol.c);
+    $('#rcNew').style.background = hex(recol.c);
+    if (!typed) $('#rcHex').value = hex(recol.c);
+    $('#rcHex').classList.remove('bad');
+    updateRecolor();
+  }
+  // Also after every change to the flat: the area may be gone, or its colour taken in the meantime.
+  function updateRecolor() {
+    if (!recol) return;
+    $('#rcOld').hidden = $('#rcCancel').hidden = !!recol.fill;
+    if (recol.fill) {
+      $('#rcTitle').textContent = 'Fill colour';
+      $('#rcNote').textContent = $('#fillNote').textContent;
+      $('#rcApply').disabled = false; $('#rcApply').textContent = 'Done';
+      $('#rcNear').hidden = !areaOfColor(recol.c);
+      return;
+    }
+    var A = labelOfLock(recol.id), e = lockEntry(recol.id);
+    if (!A || !e || S.regionByLabel[A] < 0) { closeRecolor(true); return; }
+    var now = e.c >>> 0, B = recol.c === now ? 0 : areaOfColor(recol.c);
+    $('#rcTitle').textContent = 'Change ' + (e.n || hex(now));
+    $('#rcOld').style.background = hex(now);
+    $('#rcApply').disabled = recol.c === now;
+    $('#rcApply').textContent = B ? 'Join areas' : 'Change';
+    $('#rcNear').hidden = !B;
+    $('#rcNote').textContent = recol.c === now ? 'The shape, name and lock stay as they are.'
+      : B ? (nameOfLabel(B) || 'Another area') + ' (' + fmt(S.regions[S.regionByLabel[B]].area) + ' px²) has ' + hex(recol.c) + ', and each colour is one area. Join the two areas, or keep them apart with the nearest free shade.'
+        : 'No other area has ' + hex(recol.c) + '.';
+  }
+  // While taking a colour, closing only stops that; all: close the panel too. True when there was something to close.
+  function closeRecolor(all) {
+    if (!recol) return false;
+    var was = recol.picking;
+    if (was) {
+      recol.picking = false;
+      cHi.style.visibility = '';
+      $('#recolor').hidden = false;
+      setCursor(); drawFillPreview();
+      if (!all) { status('No colour taken'); return true; }
+    }
+    recol = null;
+    if ($('#recolor').contains(document.activeElement)) vp.focus();   // so the keys work on the page again
+    $('#recolor').hidden = true;
+    return true;
+  }
+  function startRecolorPick() {
+    recol.picking = true;
+    $('#recolor').hidden = true;
+    cHi.style.visibility = 'hidden';   // the veil round a selection would hide the colours
+    clearSvg('fillprev'); fillG = null;
+    vp.focus();
+    setCursor();
+    status('Click an area, or a colour in the list, to take its colour. Esc goes back.');
+  }
+  function takeRecolor(L) {
+    if (!L) { status('Click inside the page to take a colour'); return; }
+    var c = S.colors[L] >>> 0;
+    closeRecolor();
+    setRecolor(c);
+    status('Took ' + hex(c));
+    setTimeout(function () { if (recol) $('#rcApply').focus(); }, 0);   // after the click has moved the focus
+  }
+  function applyRecolor() {
+    if (!recol) return;
+    if (recol.fill) { closeRecolor(true); return; }
+    var id = recol.id, c = recol.c, e = lockEntry(id), was = e.c >>> 0;
+    if (c === was) return;
+    var A = labelOfLock(id), B = areaOfColor(c), what = e.n ? '"' + e.n + '"' : hex(was);
+    closeRecolor(true);
+    if (!B) {
+      commit(function (ed) { ed.locks.forEach(function (lk) { if (lk.id === id) lk.c = c; }); }, false);
+      status('Changed ' + what + (e.n ? ' from ' + hex(was) : '') + ' to ' + hex(c));
+      return;
+    }
+    // join: one area with the other's colour, in this one's place in the list
+    var idB = lockIdOf(B), eb = lockEntry(idB), lab = S.labels;
+    var o = { id: addMask(masksBy(function (p) { return lab[p] === A || lab[p] === B ? 1 : 0; }).get(1)), c: c };
+    if (e.fx || (eb && eb.fx)) o.fx = 1;
+    if (e.n || (eb && eb.n)) o.n = e.n || eb.n;
+    var pts = [innerPoint(B), innerPoint(A)].filter(Boolean);
+    selectLocks([]);
+    commit(function (ed) {
+      ed.merges.push(pts);
+      ed.locks = ed.locks.filter(function (lk) { return lk.id !== idB; }).map(function (lk) { return lk.id === id ? o : lk; });
+    }, false);
+    status('Joined ' + what + ' with ' + hex(c) + ' and locked it');
+  }
+  $('#rcHex').addEventListener('input', function () {
+    var m = /^#?([0-9a-f]{6})$/i.exec(this.value.trim());
+    if (m) setRecolor(parseInt(m[1], 16), true);
+    else { this.classList.add('bad'); $('#rcApply').disabled = true; $('#rcNear').hidden = true; $('#rcNote').textContent = 'Type a colour code such as #3FA7D6.'; }
+  });
+  $('#rcPick').addEventListener('click', startRecolorPick);
+  $('#rcNear').addEventListener('click', function () { setRecolor(nearestFree(recol.c, hasColor)); $('#rcApply').focus(); });
+  $('#rcCancel').addEventListener('click', function () { closeRecolor(true); });
+  $('#rcApply').addEventListener('click', applyRecolor);
+  $('#recolor').addEventListener('keydown', function (e) {
+    // these keys mean something else on the page
+    if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (!$('#rcApply').disabled) applyRecolor(); }
+    if (e.key === 'Escape') { e.preventDefault(); closeRecolor(true); }
+    if (!(e.ctrlKey || e.metaKey) || /^(Enter|Escape| |Tab)$/.test(e.key)) e.stopPropagation();
+  });
+  // on the way down (capture), so the click that takes a colour does not close the panel it opens again
+  document.addEventListener('pointerdown', function (e) {
+    if (recol && !recol.picking && !e.target.closest(recol.fill ? '#recolor, #fillColor' : '#recolor')) closeRecolor(true);
+  }, true);
 
   /* ------------------------------------------------------------------ */
   /* Undo / redo                                                        */
@@ -2587,6 +2818,136 @@
     ctx.putImageData(img, 0, 0);
     saveCanvas(c, S.name + '_ink.png');
   });
+
+  /* ------------------------------------------------------------------ */
+  /* Loading a flat                                                     */
+  /* ------------------------------------------------------------------ */
+  // Replaces the flat with the one in a PNG of the same size. Each colour in it becomes one locked
+  // area, in a single undo step. The gap lines, merges and lassos stay underneath, for unlocking.
+  var MAX_FLAT_COLORS = 10000;
+  // The areas of a flat: { labels: pixel -> 1.., colors: [0, 0xRRGGBB..] }, or { error } when the
+  // pixels (ABGR) are not a hard-edged flat.
+  function readFlat(u, w, h) {
+    var N = w * h, labels = new Int32Array(N), colors = [0], first = [0], of = new Map(), i, k = 0, last = -1;
+    for (i = 0; i < N; i++) {
+      var v = u[i];
+      if (v !== last) {
+        if (v >>> 24 !== 255) return { error: 'It has transparent parts. Fill them with a colour, or put a background under the flat, and save it again.' };
+        last = v;
+        k = of.get(v);
+        if (!k) {
+          k = colors.length;
+          if (k > MAX_FLAT_COLORS) return { error: 'It has more than ' + fmt(MAX_FLAT_COLORS) + ' colours, so it is not a hard-edged flat. Painting, a photo, or a JPEG saved as PNG does this.' };
+          of.set(v, k);
+          colors.push((v & 255) << 16 | (v & 0xFF00) | (v >> 16 & 255));
+          first.push(i);
+        }
+      }
+      labels[i] = k;
+    }
+    // A soft edge leaves shades between the two colours it separates, too thin to hold a 3 x 3 block;
+    // a gradient or JPEG noise leaves shades right beside an almost equal one.
+    var K = colors.length - 1, solid = new Uint8Array(K + 1), rows = new Uint8Array(w), x, y;
+    for (y = 0, i = 0; y < h; y++) {
+      for (x = 0; x < w; x++, i++) {
+        k = labels[i];
+        if (x < 2 || labels[i - 1] !== k || labels[i - 2] !== k) { rows[x] = 0; continue; }
+        rows[x] = y && labels[i - w] === k ? Math.min(3, rows[x] + 1) : 1;
+        if (rows[x] === 3) solid[k] = 1;
+      }
+    }
+    var soft = 0, ch = function (c) { return [c >> 16 & 255, c >> 8 & 255, c & 255]; };
+    for (k = 1; k <= K; k++) {
+      var c = ch(colors[k]), px = first[k] % w, py = (first[k] - px) / w, near = [], seen = new Set([k]), hit = false;
+      for (y = Math.max(0, py - 3); y <= Math.min(h - 1, py + 3); y++) for (x = Math.max(0, px - 3); x <= Math.min(w - 1, px + 3); x++) {
+        var m = labels[y * w + x];
+        if (m === k) continue;
+        if (!seen.has(m)) { seen.add(m); near.push(ch(colors[m])); }
+        if (Math.abs(x - px) < 2 && Math.abs(y - py) < 2) { var q = ch(colors[m]); if (Math.hypot(q[0] - c[0], q[1] - c[1], q[2] - c[2]) <= 10) hit = true; }
+      }
+      for (var a = 0; a < near.length && !hit && !solid[k]; a++) for (var b = a + 1; b < near.length && !hit; b++) hit = isBetween(c, near[a], near[b]);
+      if (hit) soft++;
+    }
+    if (soft > Math.max(8, K * 0.02)) return { error: 'It has soft edges: ' + fmt(soft) + ' of its ' + fmt(K) + ' colours are in-between shades. A soft brush, anti-aliasing, resizing or a JPEG does this. Flater needs hard edges.' };
+    return { labels: labels, colors: colors };
+  }
+  // Is colour c a blend of a and b (each [r, g, b])?
+  function isBetween(c, a, b) {
+    var d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], n = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    if (!n) return false;
+    var t = ((c[0] - a[0]) * d[0] + (c[1] - a[1]) * d[1] + (c[2] - a[2]) * d[2]) / n;
+    return t > -0.15 && t < 1.15 && Math.hypot(c[0] - a[0] - t * d[0], c[1] - a[1] - t * d[1], c[2] - a[2] - t * d[2]) <= 6;
+  }
+  var lfDlg = $('#loadFlat');
+  function flatMsg(t, working) {
+    var o = $('#lfMsg');
+    o.hidden = !t; o.textContent = t || '';
+    o.classList.toggle('busy', !!working);
+    $('#lfChoose').disabled = !!working;
+  }
+  function openLoadFlat() {
+    if (!S.labels || lfDlg.open) return;
+    closeRecolor(true);
+    $('#lfSize').textContent = S.w + ' × ' + S.h + ' px';
+    flatMsg('');
+    lfDlg.showModal();
+    $('#lfChoose').focus();
+  }
+  function loadFlatFile(file) {
+    if (!file || $('#lfChoose').disabled) return;
+    var no = function (why) { flatMsg(file.name + ' was not loaded. ' + why); };
+    flatMsg('Checking ' + file.name + '…', true);
+    var gray = S.gray;   // the page it was chosen for
+    file.arrayBuffer().then(function (buf) {
+      if (sniffType(new Uint8Array(buf)) !== 'image/png') { no('It is not a PNG file.'); return; }
+      return decode(new Blob([buf], { type: 'image/png' })).then(function (src) {
+        var w = src.width, h = src.height;
+        if (w !== S.w || h !== S.h) { no('It is ' + w + ' × ' + h + ' px, and this page is ' + S.w + ' × ' + S.h + ' px. They must be the same size.'); return; }
+        // let the message show before the page is busy
+        return new Promise(function (res) { setTimeout(res, 30); }).then(function () {
+          var c = document.createElement('canvas'); c.width = w; c.height = h;
+          var ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(src, 0, 0);
+          var f = readFlat(new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer), w, h);
+          if (f.error) { no(f.error); return; }
+          if (!lfDlg.open || S.gray !== gray) return;   // cancelled while it was read
+          lfDlg.close();
+          useFlat(f, file.name);
+        });
+      });
+    }).catch(function (err) { console.error(err); no('It could not be read.'); });
+  }
+  function useFlat(f, name) {
+    var colors = f.colors, used = new Set(colors.slice(1)), moved = 0, names = new Map(), kept = 0;
+    // pure black and white stay ink and paper, so an area with one of them moves a shade
+    colors.forEach(function (c, k) {
+      if (!k || (c !== 0 && c !== 0xFFFFFF)) return;
+      colors[k] = nearestFree(c, function (q) { return used.has(q); });
+      used.add(colors[k]); moved++;
+    });
+    S.edits.locks.forEach(function (lk) { if (lk.n) names.set(lk.c >>> 0, lk.n); });
+    var locks = [];
+    masksBy(function (p) { return f.labels[p]; }).forEach(function (rle, k) {
+      var e = { id: addMask(rle), c: colors[k], fx: 1 }, n = names.get(e.c);
+      if (n) { e.n = n; kept++; }
+      locks.push(e);
+    });
+    var open = openLassoOf();
+    if (lasso) dropLasso();
+    S.pendingRelock = null;
+    S.sel = [];
+    commit(function (ed) { ed.locks = locks; }, false);
+    if (open) S.undoX[S.undoX.length - 1].open = open;   // a lasso being drawn comes back with the undo
+    if (region) setRegion(null);
+    updateUndoButtons();
+    status('Loaded ' + name + ': ' + fmt(locks.length) + (locks.length === 1 ? ' area' : ' areas') + ', all locked' +
+      (names.size ? ', ' + kept + ' of ' + names.size + ' names kept' : '') +
+      (moved ? '. Pure black or white became the nearest free shade' : '') + '. Ctrl+Z undoes it.');
+  }
+  $('#btnLoadFlat').addEventListener('click', function () { this.blur(); openLoadFlat(); });
+  $('#lfCancel').addEventListener('click', function () { lfDlg.close(); });
+  $('#lfChoose').addEventListener('click', function () { $('#flatInput').click(); });
+  $('#flatInput').addEventListener('change', function () { loadFlatFile(this.files[0]); this.value = ''; });
 
   /* ------------------------------------------------------------------ */
   /* Project files                                                      */
@@ -2871,12 +3232,14 @@
     dragDepth = 0; $('#dropShade').hidden = true;
     if (!hasFiles(e)) return;
     e.preventDefault();
+    if (lfDlg.open) { loadFlatFile(e.dataTransfer.files[0]); return; }   // dropped on the Load flat window
     var item = e.dataTransfer.items && e.dataTransfer.items[0];
     var handle = item && item.getAsFileSystemHandle ? item.getAsFileSystemHandle() : null; // must be asked during the drop
     loadFile(e.dataTransfer.files[0], handle);
   });
   function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0; }
   window.addEventListener('paste', function (e) {
+    if (lfDlg.open) return;
     var items = e.clipboardData && e.clipboardData.files;
     if (items && items[0] && /^image\//.test(items[0].type)) loadFile(items[0]);
   });
@@ -2898,6 +3261,7 @@
   window.addEventListener('blur', function () { trackMods({ shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }); });
   window.addEventListener('keydown', function (e) {
     var k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (lfDlg.open) { if (mod && /^[soedizy]$/.test(k)) e.preventDefault(); return; }   // the Load flat window has the keys
     if (mod && k === 's') { e.preventDefault(); saveProject(e.shiftKey); return; }
     // Ctrl+D works from the settings boxes too: it means nothing there, and
     // otherwise Firefox would take it as "bookmark this page". e.code keeps it on
@@ -2914,6 +3278,7 @@
     if (mod && k === 'o') { e.preventDefault(); openPicker(); return; }
     if (mod && k === 'e') { e.preventDefault(); mergeSelected(); return; }
     if (mod) return;
+    if (k === 'tab' && !e.shiftKey && !e.altKey && S.w) { e.preventDefault(); if (!e.repeat) toggleFull(); return; }
     if (k === ' ') { spaceDown = true; vp.style.cursor = 'grab'; e.preventDefault(); return; }
     var tools = { v: 'pick', m: 'merge', b: 'barrier', e: 'erase', g: 'fill', l: 'lasso' };
     if (tools[k]) { setTool(tools[k]); return; }
@@ -2924,7 +3289,7 @@
     else if (k === ']') setBrush(S.brush + 1);
     else if (k === '0') fit();
     else if (k === '1') { var r = vp.getBoundingClientRect(); zoomAt(1 / S.view.z, r.width / 2, r.height / 2); }
-    else if (k === 'escape') { if (!closeHelp() && !cancelLasso()) deselectAll(); }
+    else if (k === 'escape') { if (!closeHelp() && !closeRecolor() && !cancelLasso()) deselectAll(); }
     else if (k === 'enter' && lassoOpen()) { e.preventDefault(); closeLasso(); }
     else if (k === 'enter' && region) { e.preventDefault(); finishRegion(); }
     else if (k === 'enter' && S.sel.length >= 2) { e.preventDefault(); mergeSelected(); }
@@ -2938,7 +3303,20 @@
   // the window lost the keys (Alt+Tab, for example): a held view goes back as if let go
   window.addEventListener('blur', function () { viewKeyUp(null, true); });
 
-  function status(t) { var o = $('#statusOut'); o.textContent = t; o.title = t; }
+  function status(t) {
+    var o = $('#statusOut');
+    o.textContent = t; o.title = t;
+    if (document.body.classList.contains('full')) showToast(t);
+  }
+  // In full screen the status bar is hidden, so its messages show over the page for a moment.
+  var toastTimer = 0;
+  function showToast(t) {
+    var o = $('#toast');
+    o.textContent = t; o.hidden = !t;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, clamp(1500 + t.length * 45, 2200, 8000));
+  }
+  function hideToast() { clearTimeout(toastTimer); $('#toast').hidden = true; }
   function setBusy(t) {
     if (!t) { $('#busy').hidden = true; return; }
     $('#busy').hidden = false; $('#busyText').textContent = t;

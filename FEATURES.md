@@ -41,6 +41,10 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
   - **Tap** a view key to switch to that view.
   - **Hold** it (300 ms or longer) to see that view only while the key is down. Letting go brings back the view you had; while you hold, its button has a dashed outline. Tools, a lasso being drawn and a waiting selection carry on as they were, so you can hold C in the middle of a lasso to see the flat without ink.
 - **Guides:** gap lines can be hidden with **Show gap lines**.
+- **Full screen:** press Tab, or click **Full screen** under View, to hide both side panels, the top bar and the status bar. Tab brings them back.
+  - The page stays where it was on the screen, or fits the bigger space if it was fitted.
+  - Every tool, key and cursor works as before, and the selection panel still appears. Status messages show at the bottom of the page for a moment.
+  - The browser's own frame stays. F11 hides that too.
 
 ## Fixing by hand
 
@@ -68,7 +72,7 @@ The flat is remade whenever a setting changes while **Auto** is ticked, or when 
 
 - **What it fills:** click on the paper inside an outline and the whole area it encloses fills, out to the middle of its lines (as the flats do). Gaps in the outline up to **Close gaps up to** count as closed, so it uses the same gap size as flatting. A small area closed all round fills on its own even when flatting let a neighbour swallow it.
 - **Preview:** pointing at the page shows what a click would fill, tinted in the fill colour with marching ants. Over the ink the cursor shows a no-entry sign and nothing fills.
-- **Fill colour:** the colour box under the tools.
+- **Fill colour:** the colour box under the tools. Click it to open the colour picker (the one described in [Changing a locked colour](#changing-a-locked-colour)); the fill colour changes as you choose.
   - Click the swatch to choose any colour. **New** picks a colour no area uses yet. **Alt-click** an area on the page to take its colour.
   - If an area already has the colour, the fill **joins that area**; otherwise it makes a **new area**. The note under the box says which.
   - The colour stays after a fill, so the next fill joins the same area: press **New** or pick another colour for a separate area.
@@ -169,6 +173,17 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
 - **Unlock:** click the lock next to its code in the colour list, or select it and press K. It goes back to the generated colours without the merges and lassos that made it, so it is worked out from scratch.
 - **Saved with the project:** locks reopen exactly as they were.
 
+### Changing a locked colour
+
+Click the colour square of a locked colour in the list. A panel opens with a colour picker, the same in every browser: drag in the square for strength (left to right) and brightness (up and down), and use the slider under it for the hue. You can also type a colour code, or press **Pick** and click any area on the page (or a colour in the list) to take its flat colour. Esc stops picking.
+
+- **Change** gives the area the new colour. Its shape, name and lock stay. It is one undo step.
+- **A colour another area has:** each colour is one area, so the panel offers two ways on:
+  - **Nearest free shade** takes the closest colour nobody has. It looks the same, and the two areas stay separate.
+  - **Join areas** makes them one locked area with that colour. The name of the area you are changing is kept, or the other one's if it has none. It is one undo step.
+- Pure black and white move by one shade, since those are ink and paper.
+- Only locked colours can be changed: lock a generated one first.
+
 ### Names
 
 - **Naming:** double-click a locked colour's code or name in the list, or select one locked area and press F2. Type the name in place: Enter (or a click elsewhere) keeps it, Esc leaves it as it was, and an empty name removes it.
@@ -196,6 +211,17 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
 - **Unsaved changes:** a dot on **Save project** and in the tab title shows them.
 - **Restore:** until you save, the latest state is kept in the browser's storage. If the tab closes or crashes, Flater offers to restore it the next time it opens.
 
+## Loading a flat
+
+**Load flat…** replaces the current flat with a flat PNG, such as one saved from Flater and changed in Photoshop. A window lists what to know before you choose the file; you can also drop the PNG on that window.
+
+- **All locked:** each colour in the PNG becomes one area, and every area comes in locked, so the settings and **Generate flats** don't change it. Unlocking one brings back the flat Flater generates there. A gap line doesn't re-flat a loaded area.
+- **Names:** a PNG has none. A named area keeps its name if the PNG has exactly the same colour.
+- **Same size:** a PNG with other dimensions than the page is refused, and the message shows both sizes. A flat of another page with the same size can't be told apart, so check the file.
+- **Hard edges:** a PNG with soft edges (a soft brush, anti-aliasing, resizing, or a JPEG saved as PNG), transparent parts or more than 10,000 colours is refused, and the message says which.
+- **Black and white:** an area of pure black or white moves to the nearest free shade.
+- **Undo:** one Ctrl+Z brings the previous flat back, with its locks and names.
+
 ## Exporting
 
 - **Save flat** writes `<name>_flat.png`.
@@ -211,6 +237,7 @@ A locked area keeps its exact shape and colour. Sliders, **Generate flats** and 
 | Scroll / Shift + scroll | Scroll up and down / sideways |
 | Ctrl + scroll, or pinch | Zoom |
 | 0 / 1 | Fit the page / 100% |
+| Tab | Full screen: hide or show the panels and bars |
 | `[` / `]` | Smaller / bigger brush |
 | A / F / C / O | View: Flat + original ink / Flat / Clean ink / Original. Hold for a temporary view |
 | Esc or Ctrl+D | Clear the selection; Ctrl+D also drops a lasso being drawn |
