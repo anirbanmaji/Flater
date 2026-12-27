@@ -19,6 +19,7 @@
   <button id="btnUndo" class="btn" title="Undo (Ctrl+Z)" disabled>Undo</button>
   <button id="btnRedo" class="btn" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
   <button id="btnSaveProject" class="btn" disabled>Save project</button>
+  <button id="btnLoadFlat" class="btn" disabled title="Replace the current flat with a flat PNG of the same size">Load flat…</button>
   <button id="btnExportInk" class="btn" disabled title="Download the cleaned, pure black & white ink as PNG">Save clean ink</button>
   <button id="btnExportFlat" class="btn primary" disabled title="Download the flat as PNG, same size as the ink">Save flat</button>
 </header>
@@ -28,9 +29,9 @@
     <section>
       <h2>Ink cleanup</h2>
       <div class="param">
-        <div class="row"><label for="p_threshold">Ink threshold</label><input type="number" class="num" data-for="threshold"></div>
+        <div class="row"><label for="p_threshold">Ink threshold</label><span><a href="#" id="btnOtsu" class="auto-link" title="Pick a threshold that suits this page">Auto</a><input type="number" class="num" data-for="threshold"></span></div>
         <input type="range" id="p_threshold" data-param="threshold" min="1" max="254" step="1">
-        <p class="hint">Darker than this becomes pure black ink; lighter becomes pure white. <a href="#" id="btnOtsu">Auto</a></p>
+        <p class="hint">Darker than this becomes pure black ink; lighter becomes pure white. Auto picks a threshold that suits the page.</p>
       </div>
     </section>
 
@@ -69,30 +70,40 @@
         <button class="tool" data-tool="pick" title="Pick (V): click an area to find its colour. Drag to pan."><b>V</b>Pick</button>
         <button class="tool" data-tool="merge" title="Merge (M): drag across areas to give them one colour"><b>M</b>Merge</button>
         <button class="tool" data-tool="barrier" title="Gap line (B): draw where an outline is broken; areas split along it"><b>B</b>Gap line</button>
-        <button class="tool" data-tool="erase" title="Erase (E): remove gap lines and seeds"><b>E</b>Erase</button>
-        <button class="tool" data-tool="seed" title="Seed (S): click inside an area that was swallowed to give it its own colour"><b>S</b>Seed</button>
-        <button class="tool" data-tool="lasso" title="Lasso (L): click for straight lines, hold and drag to draw; click the start point to close it into a new area with its own colour"><b>L</b>Lasso</button>
+        <button class="tool" data-tool="erase" title="Erase (E): remove gap lines"><b>E</b>Erase</button>
+        <button class="tool" data-tool="fill" title="Fill (G): click inside an outline to fill the area it encloses with the fill colour"><b>G</b>Fill</button>
+        <button class="tool" data-tool="lasso" title="Lasso (L): click for straight lines, hold and drag to draw; click the start point to close it into a selection, then click a part to fill it or right-click to fill it all"><b>L</b>Lasso</button>
       </div>
-      <div class="param">
+      <div class="lasso-modes" id="lassoModes" role="radiogroup" aria-label="Lasso mode" hidden>
+        <button type="button" data-mode="new" title="New: the lasso becomes the selection, replacing it. A click inside the selection fills the part under it."><b>&#9711;</b>New<small>no key</small></button>
+        <button type="button" data-mode="add" title="Add: the lasso is added to the selection (or hold Shift at its first click)"><b>+</b>Add<small>Shift</small></button>
+        <button type="button" data-mode="sub" title="Subtract: the lasso is cut out of the selection (or hold Ctrl at its first click)"><b>&minus;</b>Subtract<small>Ctrl</small></button>
+        <button type="button" data-mode="and" title="Intersect: only where the lasso overlaps the selection stays selected (or hold Ctrl+Shift at its first click)"><b>&times;</b>Intersect<small>Ctrl+Shift</small></button>
+      </div>
+      <div class="param" id="brushParam" hidden>
         <div class="row"><label for="brush">Brush size</label><span><input type="number" class="num" id="brushNum" min="1" max="60"> px</span></div>
         <input type="range" id="brush" min="1" max="60" step="1">
       </div>
-      <p class="hint tool-hint" id="toolHint"></p>
+      <div class="param" id="fillParam" hidden>
+        <div class="row"><label for="fillColor">Fill colour</label><span class="fill-pick"><button type="button" id="fillColor" title="Choose the fill colour" aria-label="Choose the fill colour"></button><code id="fillHex"></code><button type="button" id="fillNew" class="btn" title="Pick a colour no area uses yet">New</button></span></div>
+        <p class="hint"><span id="fillNote"></span> Alt-click an area to use its colour.</p>
+      </div>
     </section>
 
     <section>
       <h2>View</h2>
       <div class="seg" role="radiogroup" id="viewMode">
-        <button data-view="both" class="on">Flat + original ink</button>
-        <button data-view="flat">Flat</button>
-        <button data-view="ink">Clean ink</button>
-        <button data-view="orig">Original</button>
+        <button data-view="both" class="on" title="Flat with the original ink on top (A)">Flat + original ink</button>
+        <button data-view="flat" title="Flat only: the colours without ink (F)">Flat</button>
+        <button data-view="ink" title="Cleaned black and white ink (C)">Clean ink</button>
+        <button data-view="orig" title="The ink page as opened (O)">Original</button>
       </div>
       <div class="param">
         <div class="row"><label for="inkOpacity">Ink opacity</label><output id="inkOpacityOut">100%</output></div>
         <input type="range" id="inkOpacity" min="0" max="100" step="1" value="100">
       </div>
-      <label class="check"><input type="checkbox" id="showGuides" checked> Show gap lines and seeds</label>
+      <label class="check"><input type="checkbox" id="showGuides" checked> Show gap lines</label>
+      <button type="button" id="btnFull" class="btn full-btn" title="Hide the panels and bars, so only the page shows (Tab). Tab again brings them back.">Full screen <kbd>Tab</kbd></button>
     </section>
   </aside>
 
@@ -118,6 +129,7 @@
       </div>
     </div>
     <div id="busy" hidden><div class="spinner"></div><span id="busyText">Working…</span></div>
+    <div id="toast" hidden></div>
   </div>
 
   <aside id="right" class="panel">
@@ -126,13 +138,37 @@
       <span id="palCount" class="count">0</span>
     </div>
     <p class="hint" id="palStats">Click a colour to see where it is used. Double-click to zoom to it.</p>
-    <div id="selBar" hidden>
-      <span id="selText"></span>
-      <button id="btnMergeSel" class="btn primary" title="Make the selected areas one colour: the first one picked (Enter or Ctrl+E)">Merge</button>
-      <span class="sel-keys"><span>Merge <kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>E</kbd></span><span>Deselect <kbd>Ctrl</kbd>+<kbd>D</kbd></span></span>
-    </div>
     <ul id="palette"></ul>
   </aside>
+  <div id="helpPop" class="help-pop" role="dialog" hidden><b id="helpTitle"></b><span id="helpText"></span></div>
+  <div id="recolor" class="recolor" role="dialog" aria-labelledby="rcTitle" hidden>
+    <b id="rcTitle">Change colour</b>
+    <div id="cpSv" class="cp-sv" tabindex="0" role="application" aria-label="Strength and brightness: drag, or use the arrow keys"><span class="cp-knob"></span></div>
+    <input type="range" id="cpHue" class="cp-hue" min="0" max="359" step="1" aria-label="Hue">
+    <div class="rc-row">
+      <span class="rc-pair"><span id="rcOld" title="The colour now"></span><span id="rcNew" title="The new colour"></span></span>
+      <input type="text" id="rcHex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="New colour code">
+      <button type="button" id="rcPick" class="btn" title="Take a flat colour from the page or the colour list"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2.5 13.5l.6-2.6 5.6-5.6 2 2-5.6 5.6z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8.2 4.2l3.6 3.6M9.6 5.4l2-2a1.4 1.4 0 0 1 2 2l-2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg> Pick</button>
+    </div>
+    <p class="hint" id="rcNote" aria-live="polite"></p>
+    <div class="rc-btns">
+      <button type="button" id="rcCancel" class="btn">Cancel</button>
+      <button type="button" id="rcNear" class="btn" title="Use the closest colour no area has: it looks the same, and the areas stay separate" hidden>Nearest free shade</button>
+      <button type="button" id="rcApply" class="btn primary">Change</button>
+    </div>
+  </div>
+  <div id="selWidget" class="sel-widget" role="toolbar" aria-label="Selection" hidden>
+    <div class="selw-head" id="selWHead" title="Drag to move">
+      <span class="selw-grip" aria-hidden="true">&#8942;&#8942;</span>
+      <b id="selWCount"></b><span class="selw-info" id="selWInfo"></span>
+    </div>
+    <div class="selw-btns">
+      <button type="button" id="selWMerge" class="btn primary" title="Make the selected areas one colour, the first one picked, and lock it">Merge <kbd>Enter</kbd></button>
+      <button type="button" id="selWLock" class="btn" title="Lock the selection, each area with its own colour">Lock <kbd>K</kbd></button>
+      <button type="button" id="selWUnlock" class="btn" title="Unlock the selection: it goes back to the generated colours">Unlock <kbd>K</kbd></button>
+      <button type="button" id="selWClose" class="btn" title="Deselect">Deselect <kbd>Ctrl+D</kbd></button>
+    </div>
+  </div>
 </main>
 
 <footer id="statusbar">
@@ -143,6 +179,23 @@
   <span id="statusOut">Ready</span>
 </footer>
 
+<dialog id="loadFlat" aria-labelledby="lfTitle">
+  <h1 id="lfTitle">Load a flat PNG</h1>
+  <p>This replaces the current flat with the one in the PNG. Before you choose it:</p>
+  <ul>
+    <li><b>Every area comes in locked</b>, not just the ones you had locked. Unlocking one brings back the flat Flater generates there, not the one from the PNG.</li>
+    <li><b>Names are not in a PNG.</b> A named area keeps its name only if the PNG has exactly the same colour.</li>
+    <li><b>The PNG must be <span id="lfSize"></span></b>, the size of this page, with hard edges: no soft brushes, resizing or JPEG.</li>
+    <li><b>Check that it belongs to this page.</b> Flater can't tell a flat of another page that has the same size.</li>
+    <li>One Ctrl+Z undoes the load.</li>
+  </ul>
+  <p id="lfMsg" class="lf-msg" role="alert" hidden></p>
+  <div class="lf-btns">
+    <button type="button" id="lfCancel" class="btn">Cancel</button>
+    <button type="button" id="lfChoose" class="btn primary">Choose PNG…</button>
+  </div>
+  <input id="flatInput" type="file" accept="image/png" hidden>
+</dialog>
 <div id="dropShade" hidden><div>Drop to open</div></div>
 
 <script src="engine.js"></script>
